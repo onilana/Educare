@@ -10,7 +10,9 @@ use App\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LessonController
 {
@@ -97,9 +99,12 @@ class LessonController
             ], 403);
         }
 
-        $attachmentUrl = $lesson->attachment_path
-            ? (str_starts_with($lesson->attachment_path, 'http') ? $lesson->attachment_path : asset(ltrim($lesson->attachment_path, '/')))
-            : null;
+        $attachmentUrl = null;
+        if ($lesson->attachment_path) {
+            $attachmentUrl = str_starts_with($lesson->attachment_path, 'http')
+                ? $lesson->attachment_path
+                : '/api/v1/lessons/' . $lesson->id . '/attachment';
+        }
 
         return response()->json([
             'lesson_id' => $lesson->id,
@@ -112,6 +117,39 @@ class LessonController
             'attachment_name' => $lesson->attachment_name,
             'is_free_preview' => $lesson->is_free_preview,
         ]);
+    }
+
+    public function downloadAttachment(Request $request, Lesson $lesson): StreamedResponse|JsonResponse
+    {
+        if (! Gate::allows('access', $lesson)) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
+        if (! $lesson->attachment_path) {
+            abort(404);
+        }
+
+        $relativePath = ltrim(preg_replace('#^/storage/#', '', $lesson->attachment_path), '/');
+        $diskName = config('lms.attachments_disk', 'local');
+
+        if (Storage::disk($diskName)->exists($relativePath)) {
+            return Storage::disk($diskName)->response(
+                $relativePath,
+                $lesson->attachment_name ?: basename($relativePath),
+                ['X-Content-Type-Options' => 'nosniff']
+            );
+        }
+
+        // Fallback for legacy files previously stored on public disk
+        if (Storage::disk('public')->exists($relativePath)) {
+            return Storage::disk('public')->response(
+                $relativePath,
+                $lesson->attachment_name ?: basename($relativePath),
+                ['X-Content-Type-Options' => 'nosniff']
+            );
+        }
+
+        abort(404);
     }
 
     public function uploadAttachment(Request $request): JsonResponse
@@ -131,14 +169,13 @@ class LessonController
 
         $safeName = Str::slug(pathinfo($originalName, PATHINFO_FILENAME));
         $filename = time() . '_' . ($safeName ?: 'material') . '.' . ($extension ?: 'bin');
-        $path = $file->storeAs('lesson-materials', $filename, 'public');
-
-        $relativeUrl = '/storage/' . $path;
+        $diskName = config('lms.attachments_disk', 'local');
+        $path = $file->storeAs('lesson-materials', $filename, $diskName);
 
         return response()->json([
             'message' => 'Attachment uploaded successfully.',
-            'attachment_path' => $relativeUrl,
-            'attachment_url' => asset('storage/' . $path),
+            'attachment_path' => $path,
+            'attachment_url' => $path,
             'attachment_name' => $originalName,
             'extension' => $extension,
         ], 201);

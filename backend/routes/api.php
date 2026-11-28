@@ -129,6 +129,7 @@ Route::prefix('v1')->group(function (): void {
             // Course catalogue & details
             Route::get('/', [CourseController::class, 'index']);
             Route::get('/{course}', [CourseController::class, 'show']);
+            Route::get('/{course}/attachment', [CourseController::class, 'downloadAttachment']);
             Route::get('/{course}/enrolments', [CourseEnrolmentController::class, 'index']);
             Route::get('/{course}/progress', [LessonProgressController::class, 'courseProgress']);
 
@@ -170,6 +171,7 @@ Route::prefix('v1')->group(function (): void {
             Route::put('/', [LessonController::class, 'update']);
             Route::delete('/', [LessonController::class, 'destroy']);
             Route::get('/access', [LessonController::class, 'access']);
+            Route::get('/attachment', [LessonController::class, 'downloadAttachment']);
             Route::post('/progress', [LessonProgressController::class, 'updateProgress']);
         });
 

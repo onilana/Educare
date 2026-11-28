@@ -15,6 +15,8 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CourseController
 {
@@ -157,6 +159,38 @@ class CourseController
         return response()->json([
             'course' => new CourseResource($course),
         ]);
+    }
+
+    public function downloadAttachment(Request $request, Course $course): StreamedResponse|JsonResponse
+    {
+        Gate::authorize('view', $course);
+
+        $path = (string) $request->query('path', '');
+        $allowedPaths = collect($course->materials ?? [])->pluck('url')->filter()->all();
+        if ($course->video_url) {
+            $allowedPaths[] = $course->video_url;
+        }
+
+        if ($path === '' || ! in_array($path, $allowedPaths, true)) {
+            abort(404);
+        }
+
+        $relativePath = ltrim(preg_replace('#^/storage/#', '', $path), '/');
+        $diskName = config('lms.attachments_disk', 'local');
+
+        if (Storage::disk($diskName)->exists($relativePath)) {
+            return Storage::disk($diskName)->response($relativePath, basename($relativePath), [
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        if (Storage::disk('public')->exists($relativePath)) {
+            return Storage::disk('public')->response($relativePath, basename($relativePath), [
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        abort(404);
     }
 
     public function update(CourseRequest $request, Course $course): JsonResponse

@@ -263,12 +263,12 @@ class CourseTest extends TestCase
 
         $this->app['auth']->forgetGuards();
 
-        // Enrolled student can unenroll themselves
+        // Student cannot self-unenroll (only admin/School admin can unenroll)
         $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
             ->deleteJson('/api/v1/courses/'.$course->id.'/enrolments/'.$this->student->id)
-            ->assertStatus(200);
+            ->assertStatus(403);
 
-        $this->assertDatabaseMissing('course_enrolments', [
+        $this->assertDatabaseHas('course_enrolments', [
             'course_id' => $course->id,
             'user_id' => $this->student->id,
         ]);

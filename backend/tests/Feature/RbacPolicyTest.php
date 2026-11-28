@@ -422,4 +422,56 @@ class RbacPolicyTest extends TestCase
             'token' => $payload . '.' . $sig,
         ])->assertStatus(403);
     }
+
+    public function test_principal_and_non_teaching_staff_roles_and_sanctum_expiration_are_configured(): void
+    {
+        $principal = Role::where('name', Role::PRINCIPAL)->first();
+        $nonTeaching = Role::where('name', Role::NON_TEACHING_STAFF)->first();
+
+        $this->assertNotNull($principal);
+        $this->assertNotNull($nonTeaching);
+
+        $principalUser = User::create([
+            'name' => 'College Principal',
+            'username' => 'principal',
+            'email' => 'principal@educare.edu',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+        ]);
+        $principalUser->roles()->attach($principal->id);
+
+        $this->assertTrue($principalUser->hasPermission('certificates.manage'));
+        $this->assertFalse($principalUser->hasPermission('users.delete'));
+        $this->assertSame(480, (int) config('sanctum.expiration'));
+        $this->assertSame(75, config('lms.attendance_shortage_threshold'));
+        $this->assertFalse(config('lms.enrolment.student_self_unenroll'));
+    }
+
+    public function test_private_lesson_attachment_requires_authorized_access(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $file = \Illuminate\Http\UploadedFile::fake()->create('syllabus.pdf', 100, 'application/pdf');
+
+        $uploadRes = $this->actingAs($this->admin, 'sanctum')
+            ->post('/api/v1/lessons/upload-attachment', ['file' => $file])
+            ->assertStatus(201);
+
+        $path = $uploadRes->json('attachment_path');
+        $this->assertStringStartsWith('lesson-materials/', $path);
+        \Illuminate\Support\Facades\Storage::disk('local')->assertExists($path);
+
+        $this->lesson->update(['attachment_path' => $path, 'attachment_name' => 'syllabus.pdf']);
+
+        // Unenrolled student cannot download private attachment
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->student, 'sanctum')
+            ->get('/api/v1/lessons/' . $this->lesson->id . '/attachment')
+            ->assertStatus(403);
+
+        // Super admin can download private attachment
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->admin, 'sanctum')
+            ->get('/api/v1/lessons/' . $this->lesson->id . '/attachment')
+            ->assertStatus(200);
+    }
 }

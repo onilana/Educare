@@ -17,10 +17,12 @@ class Role extends Model
 
     public const SUPER_ADMIN = 'super_admin';
     public const COLLEGE_ADMIN = 'college_admin';
+    public const PRINCIPAL = 'principal';
     public const DEPT_ADMIN = 'dept_admin';
     public const HOD = 'hod';
     public const TEACHER = 'teacher';
     public const STUDENT = 'student';
+    public const NON_TEACHING_STAFF = 'non_teaching_staff';
     public const SUPPORT_STAFF = 'support_staff';
 
     protected $fillable = [

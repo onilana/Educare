@@ -857,7 +857,9 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                     <option value="teacher">Teacher / Faculty</option>
                     <option value="hod">Head of Department (HoD)</option>
                     <option value="dept_admin">Department Administrator</option>
+                    <option value="principal">Principal</option>
                     <option value="college_admin">College Administrator</option>
+                    <option value="non_teaching_staff">Non-teaching Staff</option>
                     <option value="super_admin">Super Administrator</option>
                   </select>
                 </div>
@@ -1046,7 +1048,9 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                     <option value="teacher">Teacher / Faculty</option>
                     <option value="hod">Head of Department (HoD)</option>
                     <option value="dept_admin">Department Administrator</option>
+                    <option value="principal">Principal</option>
                     <option value="college_admin">College Administrator</option>
+                    <option value="non_teaching_staff">Non-teaching Staff</option>
                     <option value="super_admin">Super Administrator</option>
                   </select>
                 </div>

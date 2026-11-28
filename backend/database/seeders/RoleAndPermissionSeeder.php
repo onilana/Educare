@@ -23,6 +23,10 @@ class RoleAndPermissionSeeder extends Seeder
                 'label' => 'College Administrator',
                 'description' => 'Manages college-level academic affairs, departments, and staff',
             ],
+            Role::PRINCIPAL => [
+                'label' => 'Principal',
+                'description' => 'Institutional academic oversight, authorized approvals, and academic reporting',
+            ],
             Role::DEPT_ADMIN => [
                 'label' => 'Department Administrator',
                 'description' => 'Manages departmental programmes, teachers, batches, and courses',
@@ -38,6 +42,10 @@ class RoleAndPermissionSeeder extends Seeder
             Role::STUDENT => [
                 'label' => 'Student',
                 'description' => 'Enrolled learner: accesses learning materials, completes assessments, views grades',
+            ],
+            Role::NON_TEACHING_STAFF => [
+                'label' => 'Non-teaching Staff',
+                'description' => 'Administrative and operational support staff with explicitly granted permissions',
             ],
             Role::SUPPORT_STAFF => [
                 'label' => 'Support Staff',
@@ -154,12 +162,25 @@ class RoleAndPermissionSeeder extends Seeder
             collect($hodPerms)->map(fn ($p) => $permissionModels[$p]->id)
         );
 
-        // Support Staff permissions
+        // Support Staff & Non-teaching Staff permissions (explicitly granted only)
         $supportPerms = [
             'users.view', 'academic.view', 'courses.view', 'attendance.view',
         ];
         $roles[Role::SUPPORT_STAFF]->permissions()->sync(
             collect($supportPerms)->map(fn ($p) => $permissionModels[$p]->id)
+        );
+        $roles[Role::NON_TEACHING_STAFF]->permissions()->sync(
+            collect($supportPerms)->map(fn ($p) => $permissionModels[$p]->id)
+        );
+
+        // Principal permissions (institutional academic oversight, approvals, reports)
+        $principalPerms = [
+            'users.view', 'academic.view', 'academic.manage',
+            'courses.view', 'lessons.view', 'assignments.view',
+            'exams.view', 'attendance.view', 'certificates.view', 'certificates.manage',
+        ];
+        $roles[Role::PRINCIPAL]->permissions()->sync(
+            collect($principalPerms)->map(fn ($p) => $permissionModels[$p]->id)
         );
 
         // College Admin permissions (all permissions)

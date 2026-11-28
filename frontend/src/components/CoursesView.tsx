@@ -520,18 +520,23 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 <div className="modal-section">
                   <h4>Course Materials &amp; Attachments ({selectedCourse.materials.length})</h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
-                    {selectedCourse.materials.map((mat, idx) => (
-                      <div key={idx} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                          <span className="badge badge-accent" style={{ fontSize: '10px', textTransform: 'uppercase' }}>{mat.type}</span>
-                          <a href={mat.url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', fontWeight: 600 }}>Open / Download</a>
+                    {selectedCourse.materials.map((mat, idx) => {
+                      const resolvedUrl = mat.url.startsWith('http') || mat.url.startsWith('/storage/') || mat.url.startsWith('/api/')
+                        ? mat.url
+                        : `/api/v1/courses/${selectedCourse.id}/attachment?path=${encodeURIComponent(mat.url)}`;
+                      return (
+                        <div key={idx} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: '#f8fafc' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                            <span className="badge badge-accent" style={{ fontSize: '10px', textTransform: 'uppercase' }}>{mat.type}</span>
+                            <a href={resolvedUrl} target="_blank" rel="noreferrer" style={{ fontSize: '12px', fontWeight: 600 }}>Open / Download</a>
+                          </div>
+                          {mat.type === 'image' && (
+                            <img src={resolvedUrl} alt={mat.title} style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '6px', marginBottom: '6px' }} />
+                          )}
+                          <div style={{ fontSize: '13px', fontWeight: 600, wordBreak: 'break-word' }}>{mat.title}</div>
                         </div>
-                        {mat.type === 'image' && (
-                          <img src={mat.url} alt={mat.title} style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '6px', marginBottom: '6px' }} />
-                        )}
-                        <div style={{ fontSize: '13px', fontWeight: 600, wordBreak: 'break-word' }}>{mat.title}</div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

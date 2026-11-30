@@ -521,7 +521,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                   <h4>Course Materials &amp; Attachments ({selectedCourse.materials.length})</h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
                     {selectedCourse.materials.map((mat, idx) => {
-                      const resolvedUrl = mat.url.startsWith('http') || mat.url.startsWith('/storage/') || mat.url.startsWith('/api/')
+                      const resolvedUrl = mat.url.startsWith('http') || mat.url.startsWith('/api/')
                         ? mat.url
                         : `/api/v1/courses/${selectedCourse.id}/attachment?path=${encodeURIComponent(mat.url)}`;
                       return (

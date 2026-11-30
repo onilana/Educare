@@ -517,6 +517,9 @@ class RbacPolicyTest extends TestCase
     {
         config(['lms.attachments_disk' => 'local']);
         \Illuminate\Support\Facades\Storage::fake('local');
+        $this->getJson('/api/v1/lessons/'.$this->lesson->id.'/attachment')
+            ->assertUnauthorized();
+
         $file = \Illuminate\Http\UploadedFile::fake()->create('syllabus.pdf', 100, 'application/pdf');
 
         $uploadRes = $this->actingAs($this->admin, 'sanctum')

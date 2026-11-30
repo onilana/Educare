@@ -170,10 +170,13 @@ class CourseTest extends TestCase
         $course = Course::where('code', 'CS101')->firstOrFail();
         $path = 'lesson-materials/private-material.pdf';
         $htmlPath = 'lesson-materials/legacy-material.html';
-        $svgPath = 'lesson-materials/legacy-material.svg';
+        $svgPath = '/storage/lesson-materials/legacy-material.svg';
         \Illuminate\Support\Facades\Storage::disk('local')->put($path, 'private course material');
         \Illuminate\Support\Facades\Storage::disk('local')->put($htmlPath, '<script>active content</script>');
-        \Illuminate\Support\Facades\Storage::disk('public')->put($svgPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        \Illuminate\Support\Facades\Storage::disk('public')->put(
+            'lesson-materials/legacy-material.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+        );
         $course->update([
             'materials' => [[
                 'title' => 'Private material',
@@ -189,6 +192,9 @@ class CourseTest extends TestCase
                 'url' => $svgPath,
             ]],
         ]);
+
+        $this->getJson('/api/v1/courses/'.$course->id.'/attachment?path='.urlencode($svgPath))
+            ->assertUnauthorized();
 
         $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
             ->getJson('/api/v1/courses/'.$course->id)

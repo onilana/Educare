@@ -100,6 +100,155 @@ class BackupService
         ];
     }
 
+    public function decryptBackupFile(string $sourcePath, string $destinationPath, string $key): void
+    {
+        if ($key === '') {
+            throw new \RuntimeException('BACKUP_ENCRYPTION_KEY is required to decrypt this archive.');
+        }
+
+        $sourceRealPath = realpath($sourcePath);
+        if ($sourceRealPath !== false && $sourceRealPath === realpath($destinationPath)) {
+            throw new \RuntimeException('Encrypted source and decrypted destination must be different files.');
+        }
+
+        if (file_exists($destinationPath) && ! unlink($destinationPath)) {
+            throw new \RuntimeException('Could not remove the existing decrypted archive.');
+        }
+
+        $temporaryPath = $destinationPath.'.tmp';
+        if (file_exists($temporaryPath) && ! unlink($temporaryPath)) {
+            throw new \RuntimeException('Could not remove the previous temporary decrypted archive.');
+        }
+
+        $input = null;
+        $output = null;
+        $completed = false;
+
+        try {
+            $input = fopen($sourcePath, 'rb');
+            if ($input === false) {
+                throw new \RuntimeException('Encrypted backup archive could not be opened.');
+            }
+
+            $header = fread($input, 48);
+            if ($header === false || strlen($header) !== 48) {
+                throw new \RuntimeException('Encrypted backup archive is incomplete.');
+            }
+
+            $iv = substr($header, 0, 16);
+            $expectedHmac = substr($header, 16, 32);
+            $derivedKey = hash('sha256', $key, true);
+            $ciphertextSize = (int) fstat($input)['size'] - 48;
+            if ($ciphertextSize <= 0 || $ciphertextSize % 16 !== 0) {
+                throw new \RuntimeException('Encrypted backup ciphertext has an invalid length.');
+            }
+
+            $hmacContext = hash_init('sha256', HASH_HMAC, $derivedKey);
+            hash_update($hmacContext, $iv);
+            while (! feof($input)) {
+                $chunk = fread($input, 65536);
+                if ($chunk === false) {
+                    throw new \RuntimeException('Could not read the encrypted backup archive.');
+                }
+                if ($chunk === '') {
+                    if (feof($input)) {
+                        break;
+                    }
+                    throw new \RuntimeException('Encrypted backup read stopped unexpectedly.');
+                }
+                hash_update($hmacContext, $chunk);
+            }
+
+            if (! hash_equals(hash_final($hmacContext, true), $expectedHmac)) {
+                throw new \RuntimeException('Encrypted backup integrity check failed.');
+            }
+
+            if (fseek($input, 48) !== 0) {
+                throw new \RuntimeException('Could not seek to the encrypted backup payload.');
+            }
+
+            $output = fopen($temporaryPath, 'xb');
+            if ($output === false) {
+                throw new \RuntimeException('Could not create the temporary decrypted archive.');
+            }
+
+            $chainedIv = $iv;
+            $pendingPlaintext = '';
+            while (! feof($input)) {
+                $ciphertext = fread($input, 65536);
+                if ($ciphertext === false) {
+                    throw new \RuntimeException('Could not read the encrypted backup payload.');
+                }
+                if ($ciphertext === '') {
+                    if (feof($input)) {
+                        break;
+                    }
+                    throw new \RuntimeException('Encrypted backup read stopped unexpectedly.');
+                }
+                if (strlen($ciphertext) % 16 !== 0) {
+                    throw new \RuntimeException('Encrypted backup ciphertext has an invalid block length.');
+                }
+
+                $plaintext = openssl_decrypt(
+                    $ciphertext,
+                    'aes-256-cbc',
+                    $derivedKey,
+                    OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING,
+                    $chainedIv
+                );
+                if ($plaintext === false) {
+                    throw new \RuntimeException('Could not decrypt the backup archive.');
+                }
+
+                $chainedIv = substr($ciphertext, -16);
+                $combinedPlaintext = $pendingPlaintext.$plaintext;
+                $writeLength = strlen($combinedPlaintext) - 16;
+                if ($writeLength > 0) {
+                    $this->writeAll($output, substr($combinedPlaintext, 0, $writeLength));
+                }
+                $pendingPlaintext = substr($combinedPlaintext, $writeLength);
+            }
+
+            if (strlen($pendingPlaintext) !== 16) {
+                throw new \RuntimeException('Decrypted backup padding is invalid.');
+            }
+
+            $paddingLength = ord($pendingPlaintext[15]);
+            if (
+                $paddingLength < 1
+                || $paddingLength > 16
+                || substr($pendingPlaintext, -$paddingLength) !== str_repeat(chr($paddingLength), $paddingLength)
+            ) {
+                throw new \RuntimeException('Decrypted backup padding is invalid.');
+            }
+
+            $this->writeAll($output, substr($pendingPlaintext, 0, 16 - $paddingLength));
+            if (! fflush($output)) {
+                throw new \RuntimeException('Could not flush the decrypted backup archive.');
+            }
+            fclose($output);
+            $output = null;
+            fclose($input);
+            $input = null;
+
+            if (! rename($temporaryPath, $destinationPath)) {
+                throw new \RuntimeException('Could not finalize the decrypted backup archive.');
+            }
+
+            $completed = true;
+        } finally {
+            if (is_resource($output)) {
+                fclose($output);
+            }
+            if (is_resource($input)) {
+                fclose($input);
+            }
+            if (! $completed && file_exists($temporaryPath) && ! unlink($temporaryPath)) {
+                throw new \RuntimeException('Could not remove the incomplete decrypted archive.');
+            }
+        }
+    }
+
     public function pruneOldBackups(?int $retentionDays = null): int
     {
         $days = $retentionDays ?? max(1, (int) env('BACKUP_RETENTION_DAYS', 30));
@@ -149,6 +298,20 @@ class BackupService
         $expectedHmac = hash_hmac('sha256', $iv . $ciphertext, $derivedKey, true);
 
         return hash_equals($expectedHmac, $hmac);
+    }
+
+    private function writeAll($stream, string $data): void
+    {
+        $offset = 0;
+        $length = strlen($data);
+
+        while ($offset < $length) {
+            $written = fwrite($stream, substr($data, $offset));
+            if ($written === false || $written === 0) {
+                throw new \RuntimeException('Could not write the decrypted backup archive.');
+            }
+            $offset += $written;
+        }
     }
 
     private function dumpPostgres(string $targetPath): void

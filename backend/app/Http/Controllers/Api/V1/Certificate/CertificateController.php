@@ -48,6 +48,11 @@ class CertificateController
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = Certificate::with(['course', 'user', 'issuedBy', 'revokedBy'])->orderBy('created_at', 'desc');
+        $user = $request->user();
+
+        if (!$user->hasRole([Role::TEACHER, Role::DEPT_ADMIN, Role::COLLEGE_ADMIN, Role::SUPER_ADMIN])) {
+            $query->where('user_id', $user->id);
+        }
 
         if ($request->filled('course_id')) {
             $query->where('course_id', $request->query('course_id'));

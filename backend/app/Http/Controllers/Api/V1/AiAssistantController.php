@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 
 class AiAssistantController
 {
-    public function indexConversations(Request $request): JsonResponse
+    public function indexConversations(Request $request, AiAssistantService $service): JsonResponse
     {
         $user = $request->user();
 
@@ -24,10 +24,13 @@ class AiAssistantController
             $query->where('course_id', $request->input('course_id'));
         }
 
-        $conversations = $query->get();
+        $conversations = $query->get()
+            ->filter(fn (AiConversation $conversation) =>
+                $conversation->course !== null
+                && $service->canAccessCourseAi($user, $conversation->course));
 
         return response()->json([
-            'data' => $conversations,
+            'data' => $conversations->values(),
         ]);
     }
 
@@ -56,11 +59,15 @@ class AiAssistantController
         ], 201);
     }
 
-    public function showConversation(AiConversation $conversation, Request $request): JsonResponse
+    public function showConversation(AiConversation $conversation, Request $request, AiAssistantService $service): JsonResponse
     {
         $user = $request->user();
 
-        if (!$conversation->canAccess($user)) {
+        if (
+            !$conversation->canAccess($user)
+            || $conversation->course === null
+            || !$service->canAccessCourseAi($user, $conversation->course)
+        ) {
             return response()->json(['message' => 'Unauthorized access to this conversation.'], 403);
         }
 
@@ -73,7 +80,7 @@ class AiAssistantController
     {
         $user = $request->user();
 
-        if (!$conversation->canAccess($user)) {
+        if (!$conversation->canAccess($user) || !$service->canAccessCourseAi($user, $conversation->course)) {
             return response()->json(['message' => 'Unauthorized access to this conversation.'], 403);
         }
 

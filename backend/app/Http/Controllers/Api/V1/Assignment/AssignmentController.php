@@ -6,6 +6,7 @@ use App\Http\Requests\Assignment\AssignmentRequest;
 use App\Http\Resources\Assignment\AssignmentResource;
 use App\Models\Assignment;
 use App\Models\Course;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,19 @@ class AssignmentController
         $query->with(['submissions' => $submissionConstraint]);
 
         if ($course) {
+            $canManageCourse = $user && (
+                $user->isSuperAdmin()
+                || $course->isTaughtBy($user)
+                || ($user->hasPermission('assignments.manage') && ! $user->hasRole('teacher'))
+            );
+            $canViewInstitutionalAssignments = $user
+                && $user->hasRole(Role::PRINCIPAL)
+                && $user->hasPermission('assignments.view');
+
+            if (! $canManageCourse && ! $canViewInstitutionalAssignments && (! $user || ! $course->hasStudent($user))) {
+                abort(403, 'You must be enrolled in this course to view its assignments.');
+            }
+
             $query->where('course_id', $course->id);
         }
 
@@ -34,9 +48,31 @@ class AssignmentController
             || ($user->hasPermission('assignments.manage') && ! $user->hasRole('teacher'))
         );
 
-        if (! $hasGlobalManagement) {
+        $hasInstitutionalView = $user
+            && $user->hasRole(Role::PRINCIPAL)
+            && $user->hasPermission('assignments.view');
+
+        if ($hasInstitutionalView) {
             $query->where(function ($query) use ($user): void {
-                $query->where('status', 'published');
+                $query->where('status', 'published')
+                    ->orWhereHas('course.teacherUsers', fn ($instructors) => $instructors->where('users.id', $user->id));
+            });
+        } elseif (! $hasGlobalManagement) {
+            $query->where(function ($query) use ($user): void {
+                $query->where(function ($published) use ($user): void {
+                    $published->where('status', 'published');
+
+                    if ($user) {
+                        $published->where(function ($courseAccess) use ($user): void {
+                            $courseAccess
+                                ->whereHas('course.teacherUsers', fn ($instructors) => $instructors->where('users.id', $user->id))
+                                ->orWhereHas('course.enrolments', fn ($enrolments) => $enrolments
+                                    ->where('user_id', $user->id)
+                                    ->whereIn('status', ['active', 'enrolled', 'completed']));
+                        });
+                    }
+                });
+
                 if ($user) {
                     $query->orWhereHas('course.teacherUsers', fn ($instructors) => $instructors->where('users.id', $user->id));
                 }

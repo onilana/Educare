@@ -116,4 +116,51 @@ class AuditAndBackupTest extends TestCase
             config(['database.default' => $originalDefault]);
         }
     }
+
+    public function test_backup_decryption_streams_the_existing_encryption_format_and_removes_stale_output(): void
+    {
+        $key = 'test-backup-encryption-key';
+        $plaintext = str_repeat('database archive block ', 10000);
+        $iv = random_bytes(16);
+        $derivedKey = hash('sha256', $key, true);
+        $ciphertext = openssl_encrypt($plaintext, 'aes-256-cbc', $derivedKey, OPENSSL_RAW_DATA, $iv);
+        $this->assertNotFalse($ciphertext);
+        $encrypted = $iv.hash_hmac('sha256', $iv.$ciphertext, $derivedKey, true).$ciphertext;
+
+        $source = tempnam(sys_get_temp_dir(), 'oni-backup-encrypted-');
+        $destination = tempnam(sys_get_temp_dir(), 'oni-backup-decrypted-');
+        $this->assertNotFalse($source);
+        $this->assertNotFalse($destination);
+
+        try {
+            file_put_contents($source, $encrypted);
+            file_put_contents($destination, 'stale archive');
+            app(\App\Services\BackupService::class)->decryptBackupFile($source, $destination, $key);
+            $this->assertSame($plaintext, file_get_contents($destination));
+
+            $tampered = $encrypted;
+            $tampered[20] = chr(ord($tampered[20]) ^ 1);
+            file_put_contents($source, $tampered);
+            file_put_contents($destination, 'stale archive');
+
+            try {
+                app(\App\Services\BackupService::class)->decryptBackupFile($source, $destination, $key);
+                $this->fail('A backup with an invalid HMAC must not be decrypted.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame('Encrypted backup integrity check failed.', $exception->getMessage());
+            }
+
+            $this->assertFileDoesNotExist($destination);
+        } finally {
+            if (is_file($source)) {
+                unlink($source);
+            }
+            if (is_file($destination)) {
+                unlink($destination);
+            }
+            if (is_file($destination.'.tmp')) {
+                unlink($destination.'.tmp');
+            }
+        }
+    }
 }

@@ -102,10 +102,16 @@ class CourseEnrolmentController
     public function unenroll(Request $request, Course $course, User $user): JsonResponse
     {
         $authUser = $request->user();
-        $isAdmin = $authUser && ($authUser->isInstitutionAdmin() || $authUser->hasRole([Role::DEPT_ADMIN, Role::HOD]));
+        $isInstitutionAdmin = $authUser?->isInstitutionAdmin() ?? false;
+        $canManageDepartmentCourse = $authUser
+            && $authUser->hasRole([Role::DEPT_ADMIN, Role::HOD])
+            && Gate::forUser($authUser)->allows('manageEnrolments', $course);
         $allowSelfUnenroll = (bool) config('lms.enrolment.student_self_unenroll', false);
 
-        if (! $authUser || (! $isAdmin && ! ($allowSelfUnenroll && $authUser->id === $user->id))) {
+        if (
+            ! $authUser
+            || (! $isInstitutionAdmin && ! $canManageDepartmentCourse && ! ($allowSelfUnenroll && $authUser->id === $user->id))
+        ) {
             abort(403, 'Access denied. Only administrators can unenroll students from a course.');
         }
 

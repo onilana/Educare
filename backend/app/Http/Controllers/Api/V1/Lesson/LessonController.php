@@ -7,6 +7,8 @@ use App\Http\Resources\Lesson\LessonResource;
 use App\Models\CourseSection;
 use App\Models\Lesson;
 use App\Models\Role;
+use App\Services\AttachmentResponseService;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -16,6 +18,53 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LessonController
 {
+    private const ACTIVE_CONTENT_EXTENSIONS = [
+        'cgi',
+        'cjs',
+        'htm',
+        'html',
+        'hta',
+        'mht',
+        'mhtml',
+        'mjs',
+        'php',
+        'php3',
+        'php4',
+        'php5',
+        'phtml',
+        'pht',
+        'shtm',
+        'shtml',
+        'svg',
+        'svgz',
+        'xht',
+        'xhtml',
+        'xml',
+        'xsl',
+        'xslt',
+        'xul',
+        'js',
+    ];
+
+    private const ACTIVE_CONTENT_MIME_TYPES = [
+        'text/html',
+        'application/xhtml+xml',
+        'image/svg+xml',
+        'text/javascript',
+        'application/javascript',
+        'application/x-javascript',
+        'text/ecmascript',
+        'application/ecmascript',
+        'application/vnd.mozilla.xul+xml',
+        'application/x-httpd-php',
+        'application/x-php',
+        'text/x-php',
+        'text/xml',
+        'application/xml',
+        'application/xslt+xml',
+        'multipart/related',
+    ];
+
     public function index(Request $request, CourseSection $section): JsonResponse
     {
         if ($section->course) {
@@ -105,13 +154,21 @@ class LessonController
                 ? $lesson->attachment_path
                 : '/api/v1/lessons/' . $lesson->id . '/attachment';
         }
+        $videoPath = $lesson->video_url ?: $lesson->attachment_path;
+        $isPrivateVideo = $lesson->type === 'video'
+            && $videoPath
+            && ! filter_var($videoPath, FILTER_VALIDATE_URL);
 
         return response()->json([
             'lesson_id' => $lesson->id,
             'title' => $lesson->title,
             'type' => $lesson->type,
             'content' => $lesson->content,
-            'stream_url' => $lesson->video_url,
+            'stream_url' => $lesson->type !== 'video'
+                ? null
+                : ($isPrivateVideo
+                    ? '/api/v1/lessons/' . $lesson->id . '/attachment?source=video'
+                    : $videoPath),
             'attachment_url' => $attachmentUrl,
             'attachment_path' => $lesson->attachment_path,
             'attachment_name' => $lesson->attachment_name,
@@ -119,34 +176,61 @@ class LessonController
         ]);
     }
 
-    public function downloadAttachment(Request $request, Lesson $lesson): StreamedResponse|JsonResponse
+    public function downloadAttachment(
+        Request $request,
+        Lesson $lesson,
+        AttachmentResponseService $attachmentResponse
+    ): StreamedResponse|JsonResponse
     {
         if (! Gate::allows('access', $lesson)) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
-        if (! $lesson->attachment_path) {
+        $source = $request->query('source');
+        if ($source !== null && $source !== 'video') {
             abort(404);
         }
 
-        $relativePath = ltrim(preg_replace('#^/storage/#', '', $lesson->attachment_path), '/');
+        if ($source === 'video') {
+            $path = $lesson->type === 'video'
+                ? ($lesson->video_url ?: $lesson->attachment_path)
+                : null;
+            if ($path && filter_var($path, FILTER_VALIDATE_URL)) {
+                abort(404);
+            }
+        } else {
+            $path = $lesson->attachment_path;
+            if (
+                ! $path
+                && $lesson->type === 'video'
+                && $lesson->video_url
+                && ! filter_var($lesson->video_url, FILTER_VALIDATE_URL)
+            ) {
+                $path = $lesson->video_url;
+            }
+        }
+
+        if (! $path) {
+            abort(404);
+        }
+
+        $relativePath = ltrim(preg_replace('#^/storage/#', '', $path), '/');
         $diskName = config('lms.attachments_disk', 'local');
 
-        if (Storage::disk($diskName)->exists($relativePath)) {
-            return Storage::disk($diskName)->response(
-                $relativePath,
-                $lesson->attachment_name ?: basename($relativePath),
-                ['X-Content-Type-Options' => 'nosniff']
-            );
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk($diskName);
+        $attachmentName = $source === 'video' && $lesson->video_url
+            ? basename($relativePath)
+            : ($lesson->attachment_name ?: basename($relativePath));
+        if ($disk->exists($relativePath)) {
+            return $attachmentResponse->respond($disk, $relativePath, $attachmentName);
         }
 
         // Fallback for legacy files previously stored on public disk
-        if (Storage::disk('public')->exists($relativePath)) {
-            return Storage::disk('public')->response(
-                $relativePath,
-                $lesson->attachment_name ?: basename($relativePath),
-                ['X-Content-Type-Options' => 'nosniff']
-            );
+        /** @var FilesystemAdapter $publicDisk */
+        $publicDisk = Storage::disk('public');
+        if ($publicDisk->exists($relativePath)) {
+            return $attachmentResponse->respond($publicDisk, $relativePath, $attachmentName);
         }
 
         abort(404);
@@ -160,7 +244,25 @@ class LessonController
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'max:51200'],
+            'file' => [
+                'required',
+                'file',
+                'max:51200',
+                function (string $attribute, mixed $file, \Closure $fail): void {
+                    if (! $file instanceof \Illuminate\Http\UploadedFile) {
+                        return;
+                    }
+
+                    $extension = strtolower($file->getClientOriginalExtension());
+                    $mimeType = strtolower((string) $file->getMimeType());
+                    if (
+                        in_array($extension, self::ACTIVE_CONTENT_EXTENSIONS, true)
+                        || in_array($mimeType, self::ACTIVE_CONTENT_MIME_TYPES, true)
+                    ) {
+                        $fail('Active content files are not allowed.');
+                    }
+                },
+            ],
         ]);
 
         $file = $request->file('file');
@@ -170,7 +272,7 @@ class LessonController
         $safeName = Str::slug(pathinfo($originalName, PATHINFO_FILENAME));
         $filename = time() . '_' . ($safeName ?: 'material') . '.' . ($extension ?: 'bin');
         $diskName = config('lms.attachments_disk', 'local');
-        $path = $file->storeAs('lesson-materials', $filename, $diskName);
+        $path = $file->storeAs('lesson-materials/'.$user->id, $filename, $diskName);
 
         return response()->json([
             'message' => 'Attachment uploaded successfully.',
@@ -180,4 +282,5 @@ class LessonController
             'extension' => $extension,
         ], 201);
     }
+
 }

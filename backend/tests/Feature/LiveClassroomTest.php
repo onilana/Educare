@@ -210,6 +210,41 @@ class LiveClassroomTest extends TestCase
             ]);
     }
 
+    public function test_status_update_can_clear_recording_url_and_preserve_when_omitted(): void
+    {
+        $live = LiveSession::create([
+            'course_id' => $this->course->id,
+            'instructor_id' => $this->teacher->id,
+            'title' => 'Recording URL Test',
+            'provider' => 'zoom',
+            'meeting_url' => 'https://zoom.us/j/987654321',
+            'scheduled_start_at' => now()->subHour(),
+            'scheduled_end_at' => now()->addHour(),
+            'status' => 'completed',
+            'recording_url' => 'https://example.com/original-recording.mp4',
+        ]);
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson("/api/v1/live-sessions/{$live->id}/status", [
+                'status' => 'completed',
+            ])
+            ->assertOk();
+
+        $this->assertSame(
+            'https://example.com/original-recording.mp4',
+            $live->fresh()->recording_url
+        );
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson("/api/v1/live-sessions/{$live->id}/status", [
+                'status' => 'completed',
+                'recording_url' => null,
+            ])
+            ->assertOk();
+
+        $this->assertNull($live->fresh()->recording_url);
+    }
+
     public function test_joining_live_session_auto_records_attendance(): void
     {
         $attSession = AttendanceSession::create([
@@ -271,6 +306,68 @@ class LiveClassroomTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonCount(2, 'data');
+    }
+
+    public function test_announcement_show_respects_user_audience(): void
+    {
+        $campusAnnouncement = Announcement::create([
+            'author_id' => $this->admin->id,
+            'title' => 'Campus Announcement',
+            'content' => 'Visible to every authenticated user.',
+            'priority' => 'normal',
+        ]);
+
+        $response = $this->actingAs($this->unenrolledStudent, 'sanctum')
+            ->getJson("/api/v1/announcements/{$campusAnnouncement->id}");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.title', 'Campus Announcement');
+
+        $department = Department::first();
+        $programme = Programme::first();
+        $otherCourse = Course::create([
+            'department_id' => $department->id,
+            'programme_id' => $programme->id,
+            'code' => 'CS302',
+            'title' => 'Restricted Course',
+            'credits' => 3,
+            'level' => 'intermediate',
+            'semester_number' => 3,
+            'status' => 'published',
+            'created_by_id' => $this->teacher->id,
+        ]);
+        $otherCourse->instructors()->create([
+            'user_id' => $this->teacher->id,
+            'role' => 'lead_instructor',
+            'academic_session_id' => $this->session->id,
+        ]);
+        CourseEnrolment::create([
+            'course_id' => $otherCourse->id,
+            'user_id' => $this->enrolledStudent->id,
+            'academic_session_id' => $this->session->id,
+            'semester_id' => $this->semester->id,
+            'status' => 'active',
+        ]);
+
+        $courseAnnouncement = Announcement::create([
+            'author_id' => $this->teacher->id,
+            'course_id' => $otherCourse->id,
+            'title' => 'Restricted Course Announcement',
+            'content' => 'Visible only to enrolled students and instructors.',
+            'priority' => 'normal',
+        ]);
+
+        $this->actingAs($this->unenrolledStudent, 'sanctum')
+            ->getJson("/api/v1/announcements/{$courseAnnouncement->id}")
+            ->assertNotFound();
+
+        $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->getJson("/api/v1/announcements/{$courseAnnouncement->id}")
+            ->assertOk();
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/announcements/{$courseAnnouncement->id}")
+            ->assertOk();
     }
 
     public function test_student_can_view_and_mark_notifications_as_read(): void

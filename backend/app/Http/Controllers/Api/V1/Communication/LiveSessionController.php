@@ -235,7 +235,7 @@ class LiveSessionController
             $updates['actual_ended_at'] = now();
         }
 
-        if (isset($validated['recording_url'])) {
+        if (array_key_exists('recording_url', $validated)) {
             $updates['recording_url'] = $validated['recording_url'];
         }
 

@@ -215,7 +215,9 @@ class Course extends Model
 
     public function hasStudent(User $user, ?string $academicSessionId = null): bool
     {
-        $query = $this->enrolments()->where('user_id', $user->id);
+        $query = $this->enrolments()
+            ->where('user_id', $user->id)
+            ->whereIn('status', ['active', 'enrolled', 'completed']);
         if ($academicSessionId) {
             $query->where('academic_session_id', $academicSessionId);
         }

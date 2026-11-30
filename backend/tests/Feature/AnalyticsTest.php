@@ -123,6 +123,129 @@ class AnalyticsTest extends TestCase
             ->assertJsonPath('data.summary.enrolled_courses_count', 1);
     }
 
+    public function test_teacher_can_fetch_connected_student_analytics(): void
+    {
+        $response = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$this->student->id}");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.student_name', $this->student->name);
+    }
+
+    public function test_teacher_student_analytics_excludes_unassigned_courses_and_exams(): void
+    {
+        $otherCourse = Course::create([
+            'department_id' => $this->course->department_id,
+            'code' => 'CS402',
+            'title' => 'Unassigned Student Course',
+            'credits' => 3,
+            'status' => 'published',
+        ]);
+        CourseEnrolment::create([
+            'course_id' => $otherCourse->id,
+            'user_id' => $this->student->id,
+            'academic_session_id' => $this->session->id,
+            'status' => 'active',
+        ]);
+
+        $teacherExam = Exam::create([
+            'course_id' => $this->course->id,
+            'title' => 'Teacher Course Exam',
+            'duration_minutes' => 60,
+            'created_by' => $this->teacher->id,
+            'is_published' => true,
+        ]);
+        ExamAttempt::create([
+            'exam_id' => $teacherExam->id,
+            'user_id' => $this->student->id,
+            'attempt_number' => 1,
+            'started_at' => now()->subHour(),
+            'expires_at' => now()->subMinutes(30),
+            'submitted_at' => now()->subMinutes(30),
+            'status' => 'graded',
+            'score' => 90,
+            'percentage' => 90,
+            'is_passed' => true,
+        ]);
+
+        $otherExam = Exam::create([
+            'course_id' => $otherCourse->id,
+            'title' => 'Unassigned Course Exam',
+            'duration_minutes' => 60,
+            'created_by' => $this->admin->id,
+            'is_published' => true,
+        ]);
+        ExamAttempt::create([
+            'exam_id' => $otherExam->id,
+            'user_id' => $this->student->id,
+            'attempt_number' => 1,
+            'started_at' => now()->subHour(),
+            'expires_at' => now()->subMinutes(30),
+            'submitted_at' => now()->subMinutes(30),
+            'status' => 'graded',
+            'score' => 95,
+            'percentage' => 95,
+            'is_passed' => true,
+        ]);
+
+        $response = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$this->student->id}")
+            ->assertOk();
+
+        $response->assertJsonCount(1, 'data.courses')
+            ->assertJsonPath('data.courses.0.course_id', $this->course->id)
+            ->assertJsonCount(1, 'data.recent_exam_scores')
+            ->assertJsonPath('data.recent_exam_scores.0.exam_title', 'Teacher Course Exam')
+            ->assertJsonPath('data.recent_exam_scores.0.course_code', $this->course->code);
+    }
+
+    public function test_teacher_access_accepts_enrolled_status_but_rejects_dropped_status(): void
+    {
+        $enrolment = CourseEnrolment::where('course_id', $this->course->id)
+            ->where('user_id', $this->student->id)
+            ->firstOrFail();
+        $enrolment->update(['status' => 'enrolled']);
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$this->student->id}")
+            ->assertOk();
+
+        $enrolment->update(['status' => 'dropped']);
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$this->student->id}")
+            ->assertForbidden();
+    }
+
+    public function test_admin_can_fetch_unconnected_student_analytics(): void
+    {
+        $unconnectedStudent = User::factory()->create([
+            'name' => 'Admin Visible Student',
+            'email' => 'admin.visible.analytics@educare.edu',
+        ]);
+        $unconnectedStudent->roles()->attach(Role::where('name', Role::STUDENT)->first()->id);
+
+        $response = $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$unconnectedStudent->id}");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.student_name', $unconnectedStudent->name);
+    }
+
+    public function test_teacher_cannot_fetch_unconnected_student_analytics(): void
+    {
+        $unconnectedStudent = User::factory()->create([
+            'name' => 'Unconnected Student',
+            'email' => 'unconnected.analytics@educare.edu',
+        ]);
+        $unconnectedStudent->roles()->attach(Role::where('name', Role::STUDENT)->first()->id);
+
+        $response = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson("/api/v1/analytics/student?student_id={$unconnectedStudent->id}");
+
+        $response->assertStatus(403);
+    }
+
     public function test_teacher_can_fetch_teacher_analytics_overview(): void
     {
         $response = $this->actingAs($this->teacher, 'sanctum')
@@ -203,5 +326,27 @@ class AnalyticsTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertStringContainsString('text/csv', $response->headers->get('Content-Type'));
+    }
+
+    public function test_teacher_cannot_export_another_courses_csv(): void
+    {
+        $department = Department::firstOrFail();
+        $programme = Programme::firstOrFail();
+        $otherCourse = Course::create([
+            'department_id' => $department->id,
+            'programme_id' => $programme->id,
+            'code' => 'CS402',
+            'title' => 'Other Course',
+            'credits' => 4,
+            'level' => 'advanced',
+            'semester_number' => 7,
+            'status' => 'published',
+            'created_by_id' => $this->admin->id,
+        ]);
+
+        $response = $this->actingAs($this->teacher, 'sanctum')
+            ->get("/api/v1/analytics/export/csv?course_id={$otherCourse->id}");
+
+        $response->assertStatus(403);
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Assignment;
 use App\Models\Course;
+use App\Models\CourseInstructor;
 use App\Models\CourseSection;
 use App\Models\Department;
 use App\Models\Exam;
@@ -13,6 +14,7 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -192,6 +194,70 @@ class RbacPolicyTest extends TestCase
         $this->actingAs($this->supportStaff, 'sanctum')
             ->deleteJson('/api/v1/exams/' . $this->draftExam->id)
             ->assertStatus(403);
+    }
+
+    public function test_principal_can_view_published_assignments_without_course_enrolment(): void
+    {
+        $principal = User::factory()->create();
+        $principal->roles()->attach(Role::where('name', Role::PRINCIPAL)->value('id'));
+        $assignment = Assignment::create([
+            'course_id' => $this->publishedCourse->id,
+            'title' => 'Institutional oversight assignment',
+            'status' => 'published',
+            'due_date' => now()->addWeek(),
+        ]);
+
+        $this->actingAs($principal, 'sanctum')
+            ->getJson('/api/v1/courses/'.$this->publishedCourse->id.'/assignments')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $assignment->id]);
+
+        $this->actingAs($principal, 'sanctum')
+            ->getJson('/api/v1/assignments/'.$assignment->id)
+            ->assertOk()
+            ->assertJsonPath('assignment.id', $assignment->id);
+    }
+
+    public function test_principal_instructor_can_view_own_drafts_but_principal_only_users_cannot(): void
+    {
+        $principalTeacher = User::factory()->create();
+        $principalTeacher->roles()->attach([
+            Role::where('name', Role::TEACHER)->value('id'),
+            Role::where('name', Role::PRINCIPAL)->value('id'),
+        ]);
+        CourseInstructor::create([
+            'course_id' => $this->publishedCourse->id,
+            'user_id' => $principalTeacher->id,
+            'role' => 'lead',
+        ]);
+        $draft = Assignment::create([
+            'course_id' => $this->publishedCourse->id,
+            'title' => 'Instructor-owned draft',
+            'status' => 'draft',
+            'due_date' => now()->addWeek(),
+        ]);
+
+        $this->actingAs($principalTeacher, 'sanctum')
+            ->getJson('/api/v1/courses/'.$this->publishedCourse->id.'/assignments')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $draft->id]);
+
+        $this->actingAs($principalTeacher, 'sanctum')
+            ->getJson('/api/v1/assignments/'.$draft->id)
+            ->assertOk()
+            ->assertJsonPath('assignment.id', $draft->id);
+
+        $principalOnly = User::factory()->create();
+        $principalOnly->roles()->attach(Role::where('name', Role::PRINCIPAL)->value('id'));
+
+        $this->actingAs($principalOnly, 'sanctum')
+            ->getJson('/api/v1/courses/'.$this->publishedCourse->id.'/assignments')
+            ->assertOk()
+            ->assertJsonMissing(['id' => $draft->id]);
+
+        $this->actingAs($principalOnly, 'sanctum')
+            ->getJson('/api/v1/assignments/'.$draft->id)
+            ->assertNotFound();
     }
 
     public function test_super_admin_has_global_gate_override_authority(): void
@@ -449,6 +515,7 @@ class RbacPolicyTest extends TestCase
 
     public function test_private_lesson_attachment_requires_authorized_access(): void
     {
+        config(['lms.attachments_disk' => 'local']);
         \Illuminate\Support\Facades\Storage::fake('local');
         $file = \Illuminate\Http\UploadedFile::fake()->create('syllabus.pdf', 100, 'application/pdf');
 
@@ -473,5 +540,50 @@ class RbacPolicyTest extends TestCase
         $this->actingAs($this->admin, 'sanctum')
             ->get('/api/v1/lessons/' . $this->lesson->id . '/attachment')
             ->assertStatus(200);
+    }
+
+    public function test_active_content_uploads_are_rejected_and_text_is_downloaded_inertly(): void
+    {
+        config(['lms.attachments_disk' => 'local']);
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $file = UploadedFile::fake()->createWithContent('active.html', '<script>alert(1)</script>');
+        $disguisedFile = UploadedFile::fake()->createWithContent('active.txt', '<!doctype html><script>alert(1)</script>');
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/v1/lessons/upload-attachment', ['file' => $file])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['file']);
+
+        $disguisedUpload = $this->actingAs($this->admin, 'sanctum')
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/v1/lessons/upload-attachment', ['file' => $disguisedFile]);
+        $disguisedUpload->assertCreated();
+
+        $path = $disguisedUpload->json('attachment_path');
+        $this->lesson->update(['attachment_path' => $path, 'attachment_name' => 'active.txt']);
+        $response = $this->actingAs($this->admin, 'sanctum')
+            ->get('/api/v1/lessons/'.$this->lesson->id.'/attachment');
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream');
+        $this->assertStringContainsString('attachment', $response->headers->get('Content-Disposition'));
+        \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+    }
+
+    public function test_legacy_html_attachments_are_downloaded_as_inert_files(): void
+    {
+        config(['lms.attachments_disk' => 'local']);
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $path = 'lesson-materials/'.$this->admin->id.'/legacy.html';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($path, '<script>alert(1)</script>');
+        $this->lesson->update(['attachment_path' => $path, 'attachment_name' => 'legacy.html']);
+
+        $response = $this->actingAs($this->admin, 'sanctum')
+            ->get('/api/v1/lessons/'.$this->lesson->id.'/attachment');
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream');
+        $this->assertStringContainsString('attachment', $response->headers->get('Content-Disposition'));
     }
 }

@@ -186,20 +186,83 @@ class AiAssistantTest extends TestCase
         $this->assertGreaterThan(0, $conv->tokens_used);
     }
 
-    public function test_student_can_list_conversations_and_view_history(): void
+    public function test_student_cannot_send_message_after_enrollment_is_revoked(): void
     {
-        AiConversation::create([
+        $conv = AiConversation::create([
             'user_id' => $this->enrolledStudent->id,
             'course_id' => $this->course->id,
-            'title' => 'Search Algorithms Review',
+            'title' => 'Revoked Access Study',
         ]);
+
+        CourseEnrolment::where('course_id', $this->course->id)
+            ->where('user_id', $this->enrolledStudent->id)
+            ->update(['status' => 'dropped']);
+
+        $response = $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->postJson("/api/v1/ai/conversations/{$conv->id}/messages", [
+                'message' => 'Can I still access this course?',
+            ]);
+
+        $response->assertStatus(403);
+        $this->assertDatabaseMissing('ai_messages', [
+            'conversation_id' => $conv->id,
+            'role' => 'user',
+            'content' => 'Can I still access this course?',
+        ]);
+    }
+
+    public function test_student_cannot_retrieve_conversation_history_after_enrollment_is_revoked(): void
+    {
+        $conv = AiConversation::create([
+            'user_id' => $this->enrolledStudent->id,
+            'course_id' => $this->course->id,
+            'title' => 'Revoked History',
+        ]);
+
+        $conv->messages()->create([
+            'role' => 'assistant',
+            'content' => 'Stored course answer',
+            'tokens_count' => 10,
+            'model' => 'oni-rag-tutor',
+        ]);
+
+        CourseEnrolment::where('course_id', $this->course->id)
+            ->where('user_id', $this->enrolledStudent->id)
+            ->update(['status' => 'dropped']);
+
+        $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->getJson("/api/v1/ai/conversations/{$conv->id}")
+            ->assertStatus(403);
+
+        $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->getJson('/api/v1/ai/conversations')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data');
+    }
+
+    public function test_student_can_list_conversations_and_view_history(): void
+    {
+        $created = $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->postJson('/api/v1/ai/conversations', [
+                'course_id' => $this->course->id,
+                'title' => 'Search Algorithms Review',
+            ])
+            ->assertCreated();
+        $conversationId = $created->json('data.id');
 
         $response = $this->actingAs($this->enrolledStudent, 'sanctum')
             ->getJson('/api/v1/ai/conversations');
 
-        $response->assertStatus(200)
+        $response->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.title', 'Search Algorithms Review');
+            ->assertJsonPath('data.0.id', $conversationId)
+            ->assertJsonPath('data.0.course.id', $this->course->id);
+
+        $this->actingAs($this->enrolledStudent, 'sanctum')
+            ->getJson('/api/v1/ai/conversations/'.$conversationId)
+            ->assertOk()
+            ->assertJsonPath('data.id', $conversationId)
+            ->assertJsonPath('data.course.id', $this->course->id);
     }
 
     public function test_teacher_can_index_course_documents(): void

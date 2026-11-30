@@ -15,10 +15,26 @@
   POST /api/v1/backups/{filename}/verify   (Super Admin only)
   ```
 - **Restore Drill (into clean test/staging DB):**
-  ```bash
-  # Decrypt if .enc, then restore using pg_restore:
-  pg_restore --clean --if-exists --no-owner -h postgres -U oni_lms -d oni_lms_restore <backup_file.dump>
-  ```
+  1. Stage the archive in the backend container. For an encrypted archive:
+     ```bash
+     set -eu
+     docker compose -f docker-compose.prod.yml exec -T backend sh -c 'cat > /tmp/backup.dump.enc' < backup_file.dump.enc
+     docker compose -f docker-compose.prod.yml exec -T backend php artisan backup:decrypt /tmp/backup.dump.enc /tmp/backup.dump
+     ```
+     `backup:decrypt` verifies the archive before decrypting it, removes any existing `/tmp/backup.dump` first, and exits nonzero on failure. It streams the established `BackupService` format: 16-byte IV, 32-byte HMAC-SHA256, then AES-256-CBC ciphertext. The key is `SHA-256(BACKUP_ENCRYPTION_KEY)`; the HMAC covers the IV followed by the ciphertext.
+
+     For an unencrypted `.dump` archive, stage it instead:
+     ```bash
+     docker compose -f docker-compose.prod.yml exec -T backend sh -c 'cat > /tmp/backup.dump' < backup_file.dump
+     ```
+  2. Create the restore database in the PostgreSQL service, then stream the archive to `pg_restore`:
+     ```bash
+     docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" oni_lms_restore'
+     docker compose -f docker-compose.prod.yml exec -T backend cat /tmp/backup.dump |
+       docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --username="$POSTGRES_USER" --dbname=oni_lms_restore'
+     ```
+     PostgreSQL ports are not published in the production stack, so restore commands run in the `postgres` service. Keep `BACKUP_ENCRYPTION_KEY` available in the backend container and retain it with the archive; encrypted backups cannot be restored without it.
+     The production Compose file does not declare a backend memory limit, and this checkout contains no representative production PostgreSQL archives or container memory measurements, so production-size headroom cannot be verified here. The restore command verifies and decrypts in 64 KiB chunks, so its working memory does not grow with archive size. A 32 MiB test archive was restored and hash-verified with PHP limited to 16 MiB; the regression test also covers a multi-chunk archive. This bounded-memory check does not establish production backup-size headroom.
 - **Retention Pruning:** Scheduled daily via `routes/console.php` (`BACKUP_RETENTION_DAYS`, default 30 days).
 
 ## 3. Reproducible Production Deployment (`docker-compose.prod.yml`)

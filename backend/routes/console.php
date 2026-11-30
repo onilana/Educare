@@ -29,4 +29,22 @@ Artisan::command('backup:database', function (BackupService $backupService): int
     }
 })->purpose('Create a verified database backup snapshot');
 
+Artisan::command('backup:decrypt {source} {destination}', function (string $source, string $destination): int {
+    try {
+        app(BackupService::class)->decryptBackupFile(
+            $source,
+            $destination,
+            (string) env('BACKUP_ENCRYPTION_KEY', '')
+        );
+    } catch (\RuntimeException $exception) {
+        $this->error('Backup decryption failed: '.$exception->getMessage());
+
+        return 1;
+    }
+
+    $this->info("Decrypted backup archive: {$destination}");
+
+    return 0;
+})->purpose('Stream-decrypt a verified encrypted database backup archive');
+
 Schedule::command('backup:database')->dailyAt('02:00')->timezone('UTC');

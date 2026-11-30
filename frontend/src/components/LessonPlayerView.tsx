@@ -588,7 +588,9 @@ export const LessonPlayerView: React.FC<LessonPlayerViewProps> = ({ courseId, on
                   {activeLesson.type !== 'text' && (
                     <DocumentViewer
                       type={activeLesson.type}
-                      url={activeLesson.attachment_url || activeLesson.attachment_path || activeLesson.video_url}
+                      url={activeLesson.type === 'video'
+                        ? activeLesson.video_url || activeLesson.attachment_url || activeLesson.attachment_path
+                        : activeLesson.attachment_url || activeLesson.attachment_path || activeLesson.video_url}
                       fileName={activeLesson.attachment_name}
                       title={activeLesson.title}
                       content={activeLesson.content}

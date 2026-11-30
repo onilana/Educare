@@ -41,6 +41,17 @@ class AiConversation extends Model
             return true;
         }
 
-        return $this->user_id === $user->id;
+        if ($this->user_id !== $user->id) {
+            return false;
+        }
+
+        if ($user->hasRole(Role::DEPT_ADMIN)) {
+            return true;
+        }
+
+        $course = $this->course;
+
+        return $course !== null
+            && ($course->isTaughtBy($user) || $course->hasStudent($user));
     }
 }

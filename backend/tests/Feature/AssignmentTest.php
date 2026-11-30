@@ -155,6 +155,44 @@ class AssignmentTest extends TestCase
         $this->assertDatabaseHas('assignments', ['id' => $draft->id]);
     }
 
+    public function test_non_enrolled_student_cannot_list_or_view_course_assignments(): void
+    {
+        $published = Assignment::create([
+            'course_id' => $this->course->id,
+            'title' => 'Restricted published assignment',
+            'due_date' => now()->addDay(),
+            'status' => 'published',
+        ]);
+
+        $this->actingAs($this->nonEnrolledStudent)
+            ->getJson('/api/v1/courses/'.$this->course->id.'/assignments')
+            ->assertForbidden();
+
+        $this->actingAs($this->nonEnrolledStudent)
+            ->getJson('/api/v1/assignments/'.$published->id)
+            ->assertNotFound();
+    }
+
+    public function test_enrolled_student_can_list_and_view_course_assignments(): void
+    {
+        $published = Assignment::create([
+            'course_id' => $this->course->id,
+            'title' => 'Accessible published assignment',
+            'due_date' => now()->addDay(),
+            'status' => 'published',
+        ]);
+
+        $this->actingAs($this->enrolledStudent)
+            ->getJson('/api/v1/courses/'.$this->course->id.'/assignments')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $published->id]);
+
+        $this->actingAs($this->enrolledStudent)
+            ->getJson('/api/v1/assignments/'.$published->id)
+            ->assertOk()
+            ->assertJsonPath('assignment.id', $published->id);
+    }
+
     public function test_assignment_deletion_is_course_scoped_unless_global_delete_permission(): void
     {
         $otherCourse = Course::where('id', '!=', $this->course->id)->firstOrFail();
@@ -521,6 +559,41 @@ class AssignmentTest extends TestCase
             'id' => $submission->id,
             'score' => 95,
             'status' => 'graded',
+        ]);
+    }
+
+    public function test_instructor_cannot_grade_submission_for_another_course(): void
+    {
+        $otherCourse = Course::where('id', '!=', $this->course->id)->firstOrFail();
+        $assignment = Assignment::create([
+            'course_id' => $otherCourse->id,
+            'title' => 'Another course assignment',
+            'due_date' => now()->addDay(),
+            'submission_type' => 'text',
+            'status' => 'published',
+        ]);
+        $submission = AssignmentSubmission::create([
+            'assignment_id' => $assignment->id,
+            'user_id' => $this->enrolledStudent->id,
+            'submission_text' => 'Cross-course submission.',
+            'status' => 'submitted',
+            'score' => 12,
+            'feedback' => 'Original feedback',
+        ]);
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->postJson('/api/v1/submissions/'.$submission->id.'/grade', [
+                'score' => 99,
+                'feedback' => 'Unauthorized grade.',
+                'status' => 'graded',
+            ]);
+
+        $response->assertStatus(403);
+        $this->assertDatabaseHas('assignment_submissions', [
+            'id' => $submission->id,
+            'score' => 12,
+            'feedback' => 'Original feedback',
+            'status' => 'submitted',
         ]);
     }
 

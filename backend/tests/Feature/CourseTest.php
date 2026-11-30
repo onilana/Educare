@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\AcademicSession;
 use App\Models\Course;
+use App\Models\CourseEnrolment;
 use App\Models\Department;
 use App\Models\Programme;
 use App\Models\Role;
+use App\Models\TeacherProfile;
 use App\Models\User;
+use App\Services\CourseAttachmentAccessService;
 use Database\Seeders\AcademicSeeder;
 use Database\Seeders\CourseSeeder;
 use Database\Seeders\RoleAndPermissionSeeder;
@@ -104,6 +107,28 @@ class CourseTest extends TestCase
         $this->assertDatabaseHas('courses', ['code' => 'CS301']);
     }
 
+    public function test_course_video_urls_remain_external_without_bypassing_private_key_checks(): void
+    {
+        $department = Department::where('code', 'CSE')->firstOrFail();
+        $externalUrl = 'https://media.example.test/course-intro.mp4';
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->postJson('/api/v1/courses', [
+                'department_id' => $department->id,
+                'code' => 'CS302',
+                'title' => 'External Video Course',
+                'credits' => 3,
+                'status' => 'published',
+                'video_url' => $externalUrl,
+            ])
+            ->assertCreated();
+
+        $lesson = \App\Models\Lesson::where('course_id', $response->json('course.id'))->firstOrFail();
+        $this->assertSame($externalUrl, $lesson->video_url);
+        $this->assertNull($lesson->attachment_path);
+        $this->assertFalse(app(CourseAttachmentAccessService::class)->canAttach($this->teacher, $externalUrl));
+    }
+
     public function test_course_creation_validates_department_and_unique_code(): void
     {
         $cse = Department::where('code', 'CSE')->first();
@@ -135,6 +160,170 @@ class CourseTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('course.title', 'Data Structures and Algorithms (Honours)');
+    }
+
+    public function test_course_material_download_requires_enrolment_or_management_access(): void
+    {
+        config(['lms.attachments_disk' => 'local']);
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $course = Course::where('code', 'CS101')->firstOrFail();
+        $path = 'lesson-materials/private-material.pdf';
+        $htmlPath = 'lesson-materials/legacy-material.html';
+        $svgPath = 'lesson-materials/legacy-material.svg';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($path, 'private course material');
+        \Illuminate\Support\Facades\Storage::disk('local')->put($htmlPath, '<script>active content</script>');
+        \Illuminate\Support\Facades\Storage::disk('public')->put($svgPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        $course->update([
+            'materials' => [[
+                'title' => 'Private material',
+                'type' => 'pdf',
+                'url' => $path,
+            ], [
+                'title' => 'Legacy HTML',
+                'type' => 'pdf',
+                'url' => $htmlPath,
+            ], [
+                'title' => 'Legacy SVG',
+                'type' => 'image',
+                'url' => $svgPath,
+            ]],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
+            ->getJson('/api/v1/courses/'.$course->id)
+            ->assertOk();
+
+        $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
+            ->get('/api/v1/courses/'.$course->id.'/attachment?path='.urlencode($path))
+            ->assertForbidden();
+
+        CourseEnrolment::create([
+            'course_id' => $course->id,
+            'user_id' => $this->student->id,
+            'academic_session_id' => AcademicSession::where('is_current', true)->value('id'),
+            'status' => 'enrolled',
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
+            ->get('/api/v1/courses/'.$course->id.'/attachment?path='.urlencode($path))
+            ->assertOk();
+
+        foreach ([$htmlPath, $svgPath] as $activePath) {
+            $response = $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
+                ->get('/api/v1/courses/'.$course->id.'/attachment?path='.urlencode($activePath));
+
+            $response->assertOk()
+                ->assertHeader('Content-Type', 'application/octet-stream');
+            $this->assertStringContainsString('attachment', $response->headers->get('Content-Disposition'));
+        }
+    }
+
+    public function test_teacher_cannot_attach_material_owned_by_an_inaccessible_course(): void
+    {
+        $ownerCourse = Course::where('code', 'CS101')->firstOrFail();
+        $privatePath = 'lesson-materials/'.$this->admin->id.'/restricted.pdf';
+        $ownerCourse->update([
+            'materials' => [[
+                'title' => 'Restricted material',
+                'type' => 'pdf',
+                'url' => $privatePath,
+            ]],
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->postJson('/api/v1/courses', [
+                'department_id' => $ownerCourse->department_id,
+                'code' => 'CS398',
+                'title' => 'Unauthorized material reuse',
+                'credits' => 3,
+                'status' => 'published',
+                'materials' => [[
+                    'title' => 'Restricted material',
+                    'type' => 'pdf',
+                    'url' => $privatePath,
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['materials.0.url']);
+    }
+
+    public function test_uploaded_course_video_is_streamed_through_authorized_lesson_route(): void
+    {
+        config(['lms.attachments_disk' => 'local']);
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $upload = $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->post('/api/v1/lessons/upload-attachment', [
+                'file' => \Illuminate\Http\UploadedFile::fake()->create('intro.mp4', 100, 'video/mp4'),
+            ])
+            ->assertCreated();
+        $path = $upload->json('attachment_path');
+
+        $courseResponse = $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->postJson('/api/v1/courses', [
+                'department_id' => Department::where('code', 'CSE')->value('id'),
+                'code' => 'CS399',
+                'title' => 'Uploaded video course',
+                'credits' => 3,
+                'status' => 'published',
+                'materials' => [[
+                    'title' => 'Introduction',
+                    'type' => 'video',
+                    'url' => $path,
+                ]],
+            ])
+            ->assertCreated();
+        $courseId = $courseResponse->json('course.id');
+        $lesson = \App\Models\Lesson::where('course_id', $courseId)->firstOrFail();
+
+        $this->assertSame($path, $lesson->attachment_path);
+        $this->assertNull($lesson->video_url);
+
+        $access = $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->getJson('/api/v1/lessons/'.$lesson->id.'/access')
+            ->assertOk();
+
+        $this->assertSame('/api/v1/lessons/'.$lesson->id.'/attachment?source=video', $access->json('stream_url'));
+        $this->withHeader('Authorization', 'Bearer '.$this->teacherToken)
+            ->get('/api/v1/lessons/'.$lesson->id.'/attachment')
+            ->assertOk();
+    }
+
+    public function test_department_administrator_cannot_unenroll_across_departments(): void
+    {
+        $course = Course::where('code', 'CS101')->firstOrFail();
+        $otherDepartment = Department::create([
+            'name' => 'Other Department',
+            'code' => 'OTHER',
+        ]);
+        $otherCourse = Course::create([
+            'department_id' => $otherDepartment->id,
+            'code' => 'OT101',
+            'title' => 'Other Department Course',
+            'credits' => 3,
+            'status' => 'published',
+        ]);
+        $departmentAdmin = User::factory()->create();
+        $departmentAdmin->roles()->attach(Role::where('name', Role::DEPT_ADMIN)->value('id'));
+        TeacherProfile::create([
+            'user_id' => $departmentAdmin->id,
+            'department_id' => $course->department_id,
+            'employee_id_number' => 'FAC-DEPT-1',
+            'designation' => 'Department Administrator',
+            'status' => 'active',
+        ]);
+        $enrolment = CourseEnrolment::create([
+            'course_id' => $otherCourse->id,
+            'user_id' => $this->student->id,
+            'academic_session_id' => AcademicSession::where('is_current', true)->value('id'),
+            'status' => 'enrolled',
+        ]);
+
+        $this->actingAs($departmentAdmin, 'sanctum')
+            ->deleteJson('/api/v1/courses/'.$otherCourse->id.'/enrolments/'.$this->student->id)
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('course_enrolments', ['id' => $enrolment->id]);
     }
 
     public function test_admin_can_assign_and_remove_instructor(): void

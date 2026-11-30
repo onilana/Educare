@@ -12,6 +12,7 @@ use App\Models\CourseSection;
 use App\Models\Lesson;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AttachmentResponseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -126,14 +127,18 @@ class CourseController
                 $matType = $item['type'] ?? 'pdf';
                 $lessonType = $lessonTypeMap[$matType] ?? 'doc';
                 $isVideo = in_array($matType, ['video', 'video_embed'], true);
+                $materialUrl = $item['url'] ?? null;
+                $isPrivateVideo = $isVideo
+                    && is_string($materialUrl)
+                    && ! filter_var($materialUrl, FILTER_VALIDATE_URL);
 
                 Lesson::create([
                     'course_id' => $course->id,
                     'section_id' => $section->id,
                     'title' => $item['title'] ?? ($item['name'] ?? 'Course Resource'),
                     'type' => $lessonType,
-                    'video_url' => $isVideo ? ($item['url'] ?? null) : null,
-                    'attachment_path' => $isVideo ? null : ($item['url'] ?? null),
+                    'video_url' => $isVideo && ! $isPrivateVideo ? $materialUrl : null,
+                    'attachment_path' => $isPrivateVideo || ! $isVideo ? $materialUrl : null,
                     'attachment_name' => $item['name'] ?? ($item['title'] ?? 'resource'),
                     'order_index' => $order++,
                     'status' => 'published',
@@ -161,9 +166,19 @@ class CourseController
         ]);
     }
 
-    public function downloadAttachment(Request $request, Course $course): StreamedResponse|JsonResponse
+    public function downloadAttachment(
+        Request $request,
+        Course $course,
+        AttachmentResponseService $attachmentResponse
+    ): StreamedResponse|JsonResponse
     {
         Gate::authorize('view', $course);
+        if (
+            ! Gate::allows('manageEnrolments', $course)
+            && ! $course->hasStudent($request->user())
+        ) {
+            abort(403, 'You must be enrolled in or manage this course to access its materials.');
+        }
 
         $path = (string) $request->query('path', '');
         $allowedPaths = collect($course->materials ?? [])->pluck('url')->filter()->all();
@@ -171,23 +186,23 @@ class CourseController
             $allowedPaths[] = $course->video_url;
         }
 
-        if ($path === '' || ! in_array($path, $allowedPaths, true)) {
+        if ($path === '' || filter_var($path, FILTER_VALIDATE_URL) || ! in_array($path, $allowedPaths, true)) {
             abort(404);
         }
 
         $relativePath = ltrim(preg_replace('#^/storage/#', '', $path), '/');
         $diskName = config('lms.attachments_disk', 'local');
 
-        if (Storage::disk($diskName)->exists($relativePath)) {
-            return Storage::disk($diskName)->response($relativePath, basename($relativePath), [
-                'X-Content-Type-Options' => 'nosniff',
-            ]);
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $attachmentDisk */
+        $attachmentDisk = Storage::disk($diskName);
+        if ($attachmentDisk->exists($relativePath)) {
+            return $attachmentResponse->respond($attachmentDisk, $relativePath, basename($relativePath));
         }
 
-        if (Storage::disk('public')->exists($relativePath)) {
-            return Storage::disk('public')->response($relativePath, basename($relativePath), [
-                'X-Content-Type-Options' => 'nosniff',
-            ]);
+        /** @var \Illuminate\Filesystem\FilesystemAdapter $publicDisk */
+        $publicDisk = Storage::disk('public');
+        if ($publicDisk->exists($relativePath)) {
+            return $attachmentResponse->respond($publicDisk, $relativePath, basename($relativePath));
         }
 
         abort(404);

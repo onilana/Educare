@@ -11,8 +11,16 @@ class AssignmentPolicy
 {
     public function view(User $user, Assignment $assignment): bool
     {
+        if ($this->manageCourse($user, $assignment->course)) {
+            return true;
+        }
+
+        if ($user->hasRole(Role::PRINCIPAL) && $user->hasPermission('assignments.view')) {
+            return $assignment->status === 'published';
+        }
+
         return $assignment->status === 'published'
-            || $this->manageCourse($user, $assignment->course);
+            && $assignment->course->hasStudent($user);
     }
 
     public function delete(User $user, Assignment $assignment): bool

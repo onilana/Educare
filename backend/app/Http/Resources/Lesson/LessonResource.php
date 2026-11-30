@@ -11,6 +11,11 @@ class LessonResource extends JsonResource
     {
         $user = $request->user();
         $isAccessible = $this->isAccessibleBy($user);
+        $attachmentEndpoint = '/api/v1/lessons/'.$this->id.'/attachment';
+        $videoPath = $this->video_url ?: ($this->type === 'video' ? $this->attachment_path : null);
+        $isPrivateVideo = $this->type === 'video'
+            && $videoPath
+            && ! filter_var($videoPath, FILTER_VALIDATE_URL);
 
         $progress = null;
         if ($user) {
@@ -41,11 +46,13 @@ class LessonResource extends JsonResource
             'video_duration_seconds' => $this->video_duration_seconds,
             // Only expose content and stream URLs if user has access!
             'content' => $isAccessible ? $this->content : null,
-            'video_url' => $isAccessible ? $this->video_url : null,
+            'video_url' => $isAccessible
+                ? ($isPrivateVideo ? $attachmentEndpoint.'?source=video' : $videoPath)
+                : null,
             'attachment_name' => $isAccessible ? $this->attachment_name : null,
             'attachment_path' => $isAccessible ? $this->attachment_path : null,
             'attachment_url' => $isAccessible && $this->attachment_path
-                ? (str_starts_with($this->attachment_path, 'http') ? $this->attachment_path : asset(ltrim($this->attachment_path, '/')))
+                ? (str_starts_with($this->attachment_path, 'http') ? $this->attachment_path : $attachmentEndpoint)
                 : null,
             'status' => $this->status,
             'progress' => $progress,

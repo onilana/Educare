@@ -82,6 +82,15 @@ class AnnouncementController
 
     public function show(Announcement $announcement, Request $request): JsonResponse
     {
+        $canView = Announcement::query()
+            ->whereKey($announcement->getKey())
+            ->forUser($request->user())
+            ->exists();
+
+        if (! $canView) {
+            abort(404);
+        }
+
         return response()->json([
             'data' => new AnnouncementResource($announcement->load(['author', 'course', 'department'])),
         ]);

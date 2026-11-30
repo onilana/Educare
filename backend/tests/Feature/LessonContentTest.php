@@ -150,6 +150,42 @@ class LessonContentTest extends TestCase
             ->assertJsonPath('lesson.title', '3.1 Merge Sort & Inversions');
     }
 
+    public function test_instructor_cannot_attach_material_owned_by_an_inaccessible_course(): void
+    {
+        $otherCourse = Course::where('id', '!=', $this->course->id)->firstOrFail();
+        $otherSection = CourseSection::create([
+            'course_id' => $otherCourse->id,
+            'title' => 'Other course materials',
+        ]);
+        $privatePath = 'lesson-materials/'.$this->admin->id.'/restricted.pdf';
+        Lesson::create([
+            'course_id' => $otherCourse->id,
+            'section_id' => $otherSection->id,
+            'title' => 'Restricted attachment owner',
+            'type' => 'pdf',
+            'attachment_path' => $privatePath,
+        ]);
+        $section = CourseSection::where('course_id', $this->course->id)->firstOrFail();
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson('/api/v1/sections/'.$section->id.'/lessons', [
+                'title' => 'Reuse restricted attachment',
+                'type' => 'pdf',
+                'attachment_path' => $privatePath,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['attachment_path']);
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson('/api/v1/sections/'.$section->id.'/lessons', [
+                'title' => 'Reuse restricted video attachment',
+                'type' => 'video',
+                'video_url' => $privatePath,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['video_url']);
+    }
+
     public function test_enrolled_student_can_access_private_lesson(): void
     {
         // Lesson 1.2 is private (not free preview)
@@ -172,6 +208,78 @@ class LessonContentTest extends TestCase
             ->getJson('/api/v1/lessons/'.$privateLesson->id.'/access');
 
         $response->assertStatus(403);
+    }
+
+    public function test_private_video_and_separate_attachment_are_served_independently(): void
+    {
+        config(['lms.attachments_disk' => 'local']);
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $videoPath = 'lesson-materials/'.$this->teacher->id.'/lesson-video.mp4';
+        $attachmentPath = 'lesson-materials/'.$this->teacher->id.'/handout.pdf';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($videoPath, 'video bytes');
+        \Illuminate\Support\Facades\Storage::disk('local')->put($attachmentPath, 'document bytes');
+        $section = CourseSection::where('course_id', $this->course->id)->firstOrFail();
+        $lesson = Lesson::create([
+            'course_id' => $this->course->id,
+            'section_id' => $section->id,
+            'title' => 'Video with handout',
+            'type' => 'video',
+            'video_url' => $videoPath,
+            'attachment_path' => $attachmentPath,
+            'attachment_name' => 'handout.pdf',
+        ]);
+
+        $lessonResponse = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson('/api/v1/lessons/'.$lesson->id)
+            ->assertOk();
+        $this->assertSame(
+            '/api/v1/lessons/'.$lesson->id.'/attachment?source=video',
+            $lessonResponse->json('lesson.video_url')
+        );
+        $this->assertSame(
+            '/api/v1/lessons/'.$lesson->id.'/attachment',
+            $lessonResponse->json('lesson.attachment_url')
+        );
+
+        $accessResponse = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson('/api/v1/lessons/'.$lesson->id.'/access')
+            ->assertOk();
+        $this->assertSame(
+            '/api/v1/lessons/'.$lesson->id.'/attachment?source=video',
+            $accessResponse->json('stream_url')
+        );
+
+        $videoResponse = $this->actingAs($this->teacher, 'sanctum')
+            ->get('/api/v1/lessons/'.$lesson->id.'/attachment?source=video')
+            ->assertOk();
+        $this->assertStringContainsString('lesson-video.mp4', $videoResponse->headers->get('Content-Disposition'));
+
+        $attachmentResponse = $this->actingAs($this->teacher, 'sanctum')
+            ->get('/api/v1/lessons/'.$lesson->id.'/attachment')
+            ->assertOk();
+        $this->assertStringContainsString('handout.pdf', $attachmentResponse->headers->get('Content-Disposition'));
+    }
+
+    public function test_external_video_urls_are_distinct_from_private_attachment_paths(): void
+    {
+        $section = CourseSection::where('course_id', $this->course->id)->firstOrFail();
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson('/api/v1/sections/'.$section->id.'/lessons', [
+                'title' => 'External video',
+                'type' => 'video',
+                'video_url' => 'https://media.example.test/lesson.mp4',
+            ])
+            ->assertCreated();
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->postJson('/api/v1/sections/'.$section->id.'/lessons', [
+                'title' => 'External attachment key',
+                'type' => 'pdf',
+                'attachment_path' => 'https://media.example.test/handout.pdf',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['attachment_path']);
     }
 
     public function test_any_user_can_access_free_preview_lesson(): void

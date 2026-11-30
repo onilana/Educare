@@ -18,11 +18,33 @@ class AnalyticsController
         $user = $request->user();
 
         $targetStudent = $user;
+        $teacherCourseIds = null;
         if ($request->has('student_id') && $user->hasRole([Role::SUPER_ADMIN, Role::COLLEGE_ADMIN, Role::DEPT_ADMIN, Role::TEACHER])) {
             $targetStudent = User::findOrFail($request->input('student_id'));
+
+            $hasAdminScope = $user->hasRole([Role::SUPER_ADMIN, Role::COLLEGE_ADMIN, Role::DEPT_ADMIN]);
+            if (!$hasAdminScope && $user->hasRole(Role::TEACHER)) {
+                $teacherCourseIds = CourseEnrolment::where('user_id', $targetStudent->id)
+                    ->whereIn('status', ['active', 'enrolled'])
+                    ->whereHas('course', function ($query) use ($user): void {
+                        $query->whereHas('teacherUsers', function ($teacherQuery) use ($user): void {
+                            $teacherQuery->whereKey($user->id);
+                        });
+                    })
+                    ->pluck('course_id')
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if ($teacherCourseIds === []) {
+                    return response()->json([
+                        'message' => 'Unauthorized to view this student analytics.',
+                    ], 403);
+                }
+            }
         }
 
-        $analytics = $service->getStudentAnalytics($targetStudent);
+        $analytics = $service->getStudentAnalytics($targetStudent, $teacherCourseIds);
 
         return response()->json([
             'data' => $analytics,
@@ -114,6 +136,11 @@ class AnalyticsController
         $type = $request->input('type', 'course_roster');
         $courseId = $request->input('course_id');
         $course = Course::findOrFail($courseId);
+
+        $hasAdminScope = $user->hasRole([Role::SUPER_ADMIN, Role::COLLEGE_ADMIN, Role::DEPT_ADMIN]);
+        if (!$hasAdminScope && $user->hasRole(Role::TEACHER) && !$course->isTaughtBy($user)) {
+            abort(403, 'Unauthorized to export analytics for this course.');
+        }
 
         $analytics = $service->getCourseAnalytics($course);
         $roster = $analytics['roster'];

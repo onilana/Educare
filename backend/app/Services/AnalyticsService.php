@@ -20,11 +20,12 @@ use Illuminate\Support\Facades\DB;
 
 class AnalyticsService
 {
-    public function getStudentAnalytics(User $student): array
+    public function getStudentAnalytics(User $student, ?array $courseIds = null): array
     {
         $enrolments = CourseEnrolment::with(['course.department'])
             ->where('user_id', $student->id)
             ->where('status', 'active')
+            ->when($courseIds !== null, fn ($query) => $query->whereIn('course_id', $courseIds))
             ->get();
 
         $courseAnalytics = [];
@@ -94,6 +95,10 @@ class AnalyticsService
         $recentExams = ExamAttempt::with(['exam.course'])
             ->where('user_id', $student->id)
             ->where('status', 'graded')
+            ->when($courseIds !== null, fn ($query) => $query->whereHas(
+                'exam',
+                fn ($examQuery) => $examQuery->whereIn('course_id', $courseIds)
+            ))
             ->orderBy('submitted_at', 'desc')
             ->take(6)
             ->get()
@@ -115,7 +120,10 @@ class AnalyticsService
                 'overall_attendance_percentage' => $overallAttendance,
                 'has_attendance_shortage' => $overallAttendance < 75,
                 'overall_exam_average' => $overallExamAvg,
-                'certificates_earned_count' => Certificate::where('user_id', $student->id)->valid()->count(),
+                'certificates_earned_count' => Certificate::where('user_id', $student->id)
+                    ->when($courseIds !== null, fn ($query) => $query->whereIn('course_id', $courseIds))
+                    ->valid()
+                    ->count(),
             ],
             'courses' => $courseAnalytics,
             'recent_exam_scores' => $recentExams,

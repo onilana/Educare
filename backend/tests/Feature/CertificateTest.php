@@ -145,6 +145,79 @@ class CertificateTest extends TestCase
             ->assertJsonPath('data.0.grade', 'Merit');
     }
 
+    public function test_student_index_is_scoped_to_their_certificates(): void
+    {
+        Certificate::create([
+            'certificate_code' => 'ONI-2026-STUDENT-OWN',
+            'user_id' => $this->student->id,
+            'course_id' => $this->course->id,
+            'issued_at' => now(),
+            'title' => 'Own Certificate',
+        ]);
+
+        $otherStudent = User::factory()->create([
+            'name' => 'Other Certificate Student',
+            'email' => 'other.certificate@student.educare.edu',
+        ]);
+        $otherStudent->roles()->attach(Role::where('name', Role::STUDENT)->first()->id);
+
+        Certificate::create([
+            'certificate_code' => 'ONI-2026-STUDENT-OTHER',
+            'user_id' => $otherStudent->id,
+            'course_id' => $this->course->id,
+            'issued_at' => now(),
+            'title' => 'Other Student Certificate',
+        ]);
+
+        $response = $this->actingAs($this->student, 'sanctum')
+            ->getJson('/api/v1/certificates');
+
+        $response->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.certificate_code', 'ONI-2026-STUDENT-OWN');
+    }
+
+    public function test_teacher_certificate_index_includes_the_issued_student_registry(): void
+    {
+        Certificate::create([
+            'certificate_code' => 'ONI-2026-TEACHER-OWN',
+            'user_id' => $this->teacher->id,
+            'course_id' => $this->course->id,
+            'issued_at' => now(),
+            'title' => 'Teacher certificate',
+        ]);
+        Certificate::create([
+            'certificate_code' => 'ONI-2026-TEACHER-OTHER',
+            'user_id' => $this->student->id,
+            'course_id' => $this->course->id,
+            'issued_at' => now(),
+            'title' => 'Student certificate',
+        ]);
+
+        $otherCourse = Course::create([
+            'department_id' => $this->course->department_id,
+            'code' => 'CS202',
+            'title' => 'Unassigned Course',
+            'credits' => 3,
+            'status' => 'published',
+        ]);
+        Certificate::create([
+            'certificate_code' => 'ONI-2026-TEACHER-UNRELATED',
+            'user_id' => $this->student->id,
+            'course_id' => $otherCourse->id,
+            'issued_at' => now(),
+            'title' => 'Unrelated course certificate',
+        ]);
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->getJson('/api/v1/certificates')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonFragment(['certificate_code' => 'ONI-2026-TEACHER-OWN'])
+            ->assertJsonFragment(['certificate_code' => 'ONI-2026-TEACHER-OTHER'])
+            ->assertJsonFragment(['certificate_code' => 'ONI-2026-TEACHER-UNRELATED']);
+    }
+
     public function test_student_can_check_certificate_eligibility(): void
     {
         // Initially not enrolled

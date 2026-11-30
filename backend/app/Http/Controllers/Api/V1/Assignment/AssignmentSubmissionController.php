@@ -105,6 +105,12 @@ class AssignmentSubmissionController
     public function grade(GradeSubmissionRequest $request, AssignmentSubmission $submission): JsonResponse
     {
         $user = $request->user();
+        $submission->loadMissing('assignment.course');
+
+        if (! $submission->assignment || ! $submission->assignment->canBeGradedBy($user)) {
+            return response()->json(['message' => 'Forbidden: You cannot grade submissions for this course.'], 403);
+        }
+
         $validated = $request->validated();
 
         $submission->update([

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 
@@ -327,7 +328,7 @@ class BackupService
 
     private function dumpPostgres(string $targetPath): void
     {
-        $conn = config('database.connections.pgsql', []);
+        $conn = DB::connection('pgsql')->getConfig();
         $host = (string) ($conn['host'] ?? '127.0.0.1');
         $port = (string) ($conn['port'] ?? '5432');
         $database = (string) ($conn['database'] ?? '');
@@ -364,9 +365,10 @@ class BackupService
 
     private function dumpMysql(string $targetPath, string $connection = 'mysql'): void
     {
-        $conn = config("database.connections.{$connection}", []);
+        $conn = DB::connection($connection)->getConfig();
         $host = (string) ($conn['host'] ?? '127.0.0.1');
         $port = (string) ($conn['port'] ?? '3306');
+        $socket = (string) ($conn['unix_socket'] ?? '');
         $database = (string) ($conn['database'] ?? '');
         $username = (string) ($conn['username'] ?? '');
         $password = (string) ($conn['password'] ?? '');
@@ -376,22 +378,26 @@ class BackupService
         }
 
         $dumpBinary = (string) env('MYSQLDUMP_PATH', 'mysqldump');
+        $connectionArguments = $socket !== ''
+            ? ['--socket=' . $socket]
+            : ['--host=' . $host, '--port=' . $port];
         $processError = null;
 
         if (function_exists('proc_open')) {
             try {
                 $process = new Process(
-                    [
-                        $dumpBinary,
-                        '--host=' . $host,
-                        '--port=' . $port,
-                        '--user=' . $username,
-                        '--single-transaction',
-                        '--routines',
-                        '--triggers',
-                        '--result-file=' . $targetPath,
-                        $database,
-                    ],
+                    array_merge(
+                        [$dumpBinary],
+                        $connectionArguments,
+                        [
+                            '--user=' . $username,
+                            '--single-transaction',
+                            '--routines',
+                            '--triggers',
+                            '--result-file=' . $targetPath,
+                            $database,
+                        ]
+                    ),
                     null,
                     ['MYSQL_PWD' => $password]
                 );
@@ -412,7 +418,7 @@ class BackupService
 
         // Fallback to pure PHP PDO SQL export if mysqldump binary or proc_open is unavailable on shared hosting
         try {
-            $this->dumpMysqlViaPdo($targetPath, $host, $port, $database, $username, $password);
+            $this->dumpMysqlViaPdo($targetPath, $host, $port, $database, $username, $password, $socket);
         } catch (\Throwable $pdoError) {
             File::delete($targetPath);
             $detail = $processError ? "mysqldump ({$processError}); PDO fallback ({$pdoError->getMessage()})" : $pdoError->getMessage();
@@ -420,11 +426,14 @@ class BackupService
         }
     }
 
-    private function dumpMysqlViaPdo(string $targetPath, string $host, string $port, string $database, string $username, string $password): void
+    private function dumpMysqlViaPdo(string $targetPath, string $host, string $port, string $database, string $username, string $password, string $socket = ''): void
     {
-        $dsn = "mysql:host={$host};port={$port};dbname={$database};charset=utf8mb4";
+        $dsn = $socket !== ''
+            ? "mysql:unix_socket={$socket};dbname={$database};charset=utf8mb4"
+            : "mysql:host={$host};port={$port};dbname={$database};charset=utf8mb4";
         $pdo = new \PDO($dsn, $username, $password, [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
         ]);
 
         $handle = fopen($targetPath, 'wb');
@@ -432,30 +441,126 @@ class BackupService
             throw new \RuntimeException('Unable to open backup file for writing.');
         }
 
+        $transactionStarted = false;
         try {
             fwrite($handle, "-- Edu Care SQL Backup\n-- Database: `{$database}`\n-- Generated: " . now()->toIso8601String() . "\n\nSET FOREIGN_KEY_CHECKS=0;\n\n");
 
-            $tables = $pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_COLUMN);
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+            $transactionStarted = true;
+
+            $tablesStatement = $pdo->query('SHOW TABLES');
+            try {
+                $tables = $tablesStatement->fetchAll(\PDO::FETCH_COLUMN);
+            } finally {
+                $tablesStatement->closeCursor();
+            }
+
             foreach ($tables as $table) {
                 $safeTable = str_replace('`', '``', (string) $table);
-                $createRow = $pdo->query("SHOW CREATE TABLE `{$safeTable}`")->fetch(\PDO::FETCH_NUM);
+                $createStatement = $pdo->query("SHOW CREATE TABLE `{$safeTable}`");
+                try {
+                    $createRow = $createStatement->fetch(\PDO::FETCH_NUM);
+                } finally {
+                    $createStatement->closeCursor();
+                }
+
                 if (!empty($createRow[1])) {
                     fwrite($handle, "DROP TABLE IF EXISTS `{$safeTable}`;\n{$createRow[1]};\n\n");
                 }
 
                 $stmt = $pdo->query("SELECT * FROM `{$safeTable}`");
-                while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-                    $cols = array_map(fn ($c) => '`' . str_replace('`', '``', (string) $c) . '`', array_keys($row));
-                    $vals = array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
-                    fwrite($handle, "INSERT INTO `{$safeTable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ");\n");
+                try {
+                    while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+                        $cols = array_map(fn ($c) => '`' . str_replace('`', '``', (string) $c) . '`', array_keys($row));
+                        $vals = array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
+                        fwrite($handle, "INSERT INTO `{$safeTable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ");\n");
+                    }
+                } finally {
+                    $stmt->closeCursor();
                 }
                 fwrite($handle, "\n");
             }
 
+            $this->dumpMysqlRoutinesAndTriggers($pdo, $handle, $database);
             fwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
+            $pdo->exec('COMMIT');
+            $transactionStarted = false;
+        } catch (\Throwable $e) {
+            if ($transactionStarted) {
+                $pdo->exec('ROLLBACK');
+            }
+            throw $e;
         } finally {
             fclose($handle);
         }
+    }
+
+    private function dumpMysqlRoutinesAndTriggers(\PDO $pdo, $handle, string $database): void
+    {
+        $safeDatabase = str_replace('`', '``', $database);
+
+        $triggersStatement = $pdo->query("SHOW TRIGGERS FROM `{$safeDatabase}`");
+        try {
+            $triggers = $triggersStatement->fetchAll(\PDO::FETCH_ASSOC);
+        } finally {
+            $triggersStatement->closeCursor();
+        }
+
+        foreach ($triggers as $trigger) {
+            $safeName = str_replace('`', '``', (string) $trigger['Trigger']);
+            $this->writeMysqlStoredObject(
+                $pdo,
+                $handle,
+                "SHOW CREATE TRIGGER `{$safeDatabase}`.`{$safeName}`",
+                'SQL Original Statement'
+            );
+        }
+
+        foreach (['PROCEDURE' => 'Create Procedure', 'FUNCTION' => 'Create Function'] as $type => $definitionColumn) {
+            $statusStatement = $pdo->query("SHOW {$type} STATUS WHERE Db = DATABASE()");
+            try {
+                $routines = $statusStatement->fetchAll(\PDO::FETCH_ASSOC);
+            } finally {
+                $statusStatement->closeCursor();
+            }
+
+            foreach ($routines as $routine) {
+                $safeName = str_replace('`', '``', (string) $routine['Name']);
+                $this->writeMysqlStoredObject(
+                    $pdo,
+                    $handle,
+                    "SHOW CREATE {$type} `{$safeDatabase}`.`{$safeName}`",
+                    $definitionColumn
+                );
+            }
+        }
+    }
+
+    private function writeMysqlStoredObject(\PDO $pdo, $handle, string $query, string $definitionColumn): void
+    {
+        $statement = $pdo->query($query);
+        try {
+            $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        } finally {
+            $statement->closeCursor();
+        }
+
+        $definition = \is_array($row) ? ($row[$definitionColumn] ?? null) : null;
+        $sqlMode = \is_array($row) ? ($row['sql_mode'] ?? null) : null;
+        if (!\is_string($definition) || trim($definition) === '' || !\is_string($sqlMode)) {
+            throw new \RuntimeException('MySQL stored-object definition or SQL mode is missing.');
+        }
+
+        $quotedSqlMode = $pdo->quote($sqlMode);
+        if (!\is_string($quotedSqlMode)) {
+            throw new \RuntimeException('Unable to quote MySQL stored-object SQL mode.');
+        }
+
+        fwrite($handle, "SET @EDUCARE_BACKUP_OLD_SQL_MODE = @@SESSION.sql_mode;\n");
+        fwrite($handle, "SET SESSION sql_mode = {$quotedSqlMode};\n");
+        fwrite($handle, "DELIMITER $$\n{$definition}$$\nDELIMITER ;\n");
+        fwrite($handle, "SET SESSION sql_mode = @EDUCARE_BACKUP_OLD_SQL_MODE;\n\n");
     }
 
     private function dumpSqlite(string $targetPath): void

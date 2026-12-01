@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AuditService;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AuditAndBackupTest extends TestCase
@@ -132,6 +133,28 @@ class AuditAndBackupTest extends TestCase
             app(\App\Services\BackupService::class)->createBackup();
         } finally {
             config(['database.default' => $originalDefault]);
+        }
+    }
+
+    public function test_mysql_connection_url_overrides_individual_connection_fields(): void
+    {
+        $originalConfig = config('database.connections.mysql');
+        config([
+            'database.connections.mysql.url' => 'mysql://backup%40user:secret%40pass@db.example:3307/lms_backup',
+        ]);
+        DB::purge('mysql');
+
+        try {
+            $resolved = DB::connection('mysql')->getConfig();
+
+            $this->assertSame('db.example', $resolved['host']);
+            $this->assertSame('3307', (string) $resolved['port']);
+            $this->assertSame('lms_backup', $resolved['database']);
+            $this->assertSame('backup@user', $resolved['username']);
+            $this->assertSame('secret@pass', $resolved['password']);
+        } finally {
+            DB::purge('mysql');
+            config(['database.connections.mysql' => $originalConfig]);
         }
     }
 

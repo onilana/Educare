@@ -24,6 +24,8 @@ services:
       - ./backend:/var/www/html
     env_file:
       - .env
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:-change-this-local-password}
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,15 +46,15 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: educare_lms
-      POSTGRES_USER: educare_lms
-      POSTGRES_PASSWORD: change-this-local-password
+      POSTGRES_DB: ${DB_DATABASE:-educare_lms}
+      POSTGRES_USER: ${DB_USERNAME:-educare_lms}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-this-local-password}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U educare_lms -d educare_lms"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-educare_lms} -d ${DB_DATABASE:-educare_lms}"]
       interval: 5s
       timeout: 5s
       retries: 10

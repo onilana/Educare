@@ -75,6 +75,17 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
   const [editVideoUrl, setEditVideoUrl] = useState('');
   const [editMaterials, setEditMaterials] = useState<CourseMaterial[]>([]);
 
+  useEffect(() => {
+    if (!isCreateOpen && !editingCourse && !selectedCourse) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isCreateOpen, editingCourse, selectedCourse]);
+
   const detectMaterialType = (ext: string): CourseMaterial['type'] => {
     const e = ext.toLowerCase();
     if (e === 'pdf') return 'pdf';
@@ -453,7 +464,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
       {/* Course Details Modal */}
       {selectedCourse && (
         <div className="modal-backdrop" onClick={() => setSelectedCourse(null)}>
-          <div className="modal-dialog modal-wide" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-wide course-details-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <span className="card-tag">{selectedCourse.code}</span>
@@ -574,7 +585,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
       {/* Create Course Modal */}
       {isCreateOpen && (
         <div className="modal-backdrop" onClick={() => setIsCreateOpen(false)}>
-          <div className="modal-dialog modal-wide" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-wide course-editor-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <h3>Create New Course</h3>
@@ -584,7 +595,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
             </div>
 
             <form onSubmit={handleCreateCourse} className="modal-form">
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="course-form-grid course-form-grid-two">
                 <div className="form-group">
                   <label>Department</label>
                   <select value={newDeptId} onChange={(e) => setNewDeptId(e.target.value)} required>
@@ -604,7 +615,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '14px' }}>
+              <div className="course-form-grid course-form-grid-code">
                 <div className="form-group">
                   <label>Course Code</label>
                   <input
@@ -625,7 +636,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '12px' }}>
+              <div className="course-form-grid course-form-grid-four">
                 <div className="form-group">
                   <label>Credits</label>
                   <input
@@ -762,7 +773,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
       {/* Edit Course Modal */}
       {editingCourse && (
         <div className="modal-backdrop" onClick={() => setEditingCourse(null)}>
-          <div className="modal-dialog modal-wide" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog modal-wide course-editor-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <h3>Edit Course: {editingCourse.code}</h3>
@@ -772,7 +783,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
             </div>
 
             <form onSubmit={handleUpdateCourse} className="modal-form">
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="course-form-grid course-form-grid-two">
                 <div className="form-group">
                   <label>Department</label>
                   <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)}>
@@ -792,7 +803,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '14px' }}>
+              <div className="course-form-grid course-form-grid-code">
                 <div className="form-group">
                   <label>Course Code</label>
                   <input
@@ -813,7 +824,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '12px' }}>
+              <div className="course-form-grid course-form-grid-four">
                 <div className="form-group">
                   <label>Credits</label>
                   <input

@@ -64,7 +64,17 @@ class WordPressIntegrationTest extends TestCase
             ->assertJsonPath('source', 'Edu Care Learning Management System')
             ->assertJsonPath('count', 1)
             ->assertJsonPath('data.0.code', 'CS101')
-            ->assertJsonPath('data.0.title', 'Introduction to Computing');
+            ->assertJsonPath('data.0.title', 'Introduction to Computing')
+            ->assertJsonPath('data.0.programme', 'B.Tech Computer Science');
+
+        $this->getJson('/api/v1/courses/' . $this->course->id)
+            ->assertUnauthorized();
+
+        $this->getJson('/api/v1/courses')
+            ->assertUnauthorized();
+
+        $this->getJson('/api/v1/courses/' . $this->course->id . '/sections')
+            ->assertUnauthorized();
     }
 
     public function test_admin_can_view_wordpress_integration_status(): void

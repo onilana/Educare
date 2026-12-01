@@ -44,11 +44,12 @@ import { BackupManagementView } from './components/BackupManagementView';
 import { TeacherDashboardView } from './components/TeacherDashboardView';
 import { DepartmentDashboardView } from './components/DepartmentDashboardView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { LandingPage } from './components/LandingPage';
 import { apiRequest } from './api/client';
 import type { HealthStatus } from './types/auth';
 
 function MainApp() {
-  const { user, logout, hasRole, hasPermission } = useAuth();
+  const { user, loading, logout, hasRole, hasPermission } = useAuth();
   const [currentView, setCurrentView] = useState<'dashboard' | 'academic' | 'courses' | 'assignments' | 'exams' | 'attendance' | 'certificates' | 'live_classroom' | 'analytics' | 'ai_assistant' | 'wordpress' | 'users' | 'audit_logs' | 'backups'>('dashboard');
   const [dashboardRoleMode, setDashboardRoleMode] = useState<'student' | 'teacher' | 'department' | 'admin'>('student');
   const [learningCourseId, setLearningCourseId] = useState<string | null>(null);
@@ -124,6 +125,24 @@ function MainApp() {
     }
   }, [dashboardRoleMode, currentView, isTeacherPortal, isStudentPortal, isDeptAdminPortal, isSuperAdmin]);
 
+  if (loading) {
+    return (
+      <div className="landing-loading">
+        <img src="/logo-icon.png" alt="EduCare" className="landing-loading-logo" />
+        <p className="footnote">Educare LMS v{pkg.version}</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <LandingPage onSignIn={() => setIsLoginOpen(true)} version={pkg.version} />
+        <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
+      </>
+    );
+  }
+
   return (
     <div className="app-shell">
       {isMobileMenuOpen && (
@@ -142,7 +161,9 @@ function MainApp() {
         }}
       >
         <div className="brand">
-          <span className="brand-mark">E</span>
+          <span className="brand-mark">
+            <img src="/logo-icon.png" alt="EduCare Logo" className="brand-logo-img" />
+          </span>
           <div>
             <strong>Edu Care</strong>
             <small>College Learning Portal</small>

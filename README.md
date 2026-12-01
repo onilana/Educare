@@ -139,7 +139,7 @@ node generate_bulk_template.js
 cd backend && ./vendor/bin/phpunit
 
 # Frontend TypeScript check & production build
-cd frontend && npm run build
+cd ../frontend && npm run build
 ```
 
 ---

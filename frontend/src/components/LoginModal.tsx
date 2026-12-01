@@ -41,9 +41,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div>
-            <h3>Sign in to Edu Care</h3>
-            <p>Access your courses, grades, and academic administration</p>
+          <div className="login-modal-brand">
+            <img src="/logo.png" alt="EduCare Learning Management System" className="login-logo-img" />
+            <div>
+              <h3>Sign in to Edu Care</h3>
+              <p>Access your courses, grades, and academic administration</p>
+            </div>
           </div>
           <button className="btn-close" onClick={onClose} aria-label="Close modal">
             <X size={18} />
@@ -69,7 +72,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin or admin@educare.edu"
+                placeholder="username or email"
               />
             </div>
           </div>
@@ -84,7 +87,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
+                placeholder="password"
               />
               <button
                 type="button"

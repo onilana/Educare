@@ -40,7 +40,8 @@
 ## 3. Reproducible Production Deployment (`docker-compose.prod.yml`)
 1. Clone repository cleanly and copy `.env.example` → `.env`.
 2. Set production secrets in `.env`: `APP_KEY`, `DB_PASSWORD`, `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_PASSWORD`, `WORDPRESS_WEBHOOK_SECRET`, `BACKUP_ENCRYPTION_KEY`, and TLS certificates under `docker/nginx/certs/`.
-3. Build and start production stack (multi-stage backend & frontend images; no local `vendor/` or `node_modules/` required; Postgres & Redis ports not published externally):
+3. **Upgrading an existing PostgreSQL volume (either Compose file):** Do not delete or recreate `postgres_data`. If it was initialized with the legacy `oni_lms` database and role, keep `DB_DATABASE=oni_lms` and `DB_USERNAME=oni_lms` in `.env`, and retain the existing role password as `DB_PASSWORD` before deploying. Compose passes these same values to the backend and PostgreSQL service; the PostgreSQL image will not rename a database or role in an existing volume. Back up the database first, then verify the backend can authenticate and inspect migrations with `docker compose -f docker-compose.prod.yml exec -T backend php artisan migrate:status` (omit `-f docker-compose.prod.yml` for the development stack). `pg_isready` alone only verifies server readiness, not application credentials. Fresh installations continue to use the `educare_lms` defaults.
+4. Build and start production stack (multi-stage backend & frontend images; no local `vendor/` or `node_modules/` required; Postgres & Redis ports not published externally):
    ```bash
    docker compose -f docker-compose.prod.yml up -d --build
    docker compose -f docker-compose.prod.yml exec -T backend php artisan migrate --force

@@ -76,7 +76,7 @@ class WordPressIntegrationService
 
     public function getPublicCourseCatalogue(): array
     {
-        $courses = Course::with(['department:id,name,code', 'instructors.user:id,name'])
+        $courses = Course::with(['department:id,name,code', 'programme:id,name', 'instructors.user:id,name'])
             ->where('status', 'published')
             ->orderBy('title')
             ->get();
@@ -92,6 +92,7 @@ class WordPressIntegrationService
                 'title' => $course->title,
                 'department' => $course->department?->name ?? 'General Studies',
                 'department_code' => $course->department?->code,
+                'programme' => $course->programme?->name ?? 'General',
                 'credits' => $course->credits,
                 'level' => $course->level,
                 'description' => $course->description,

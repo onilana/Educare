@@ -76,8 +76,10 @@ LMS_ATTACHMENTS_DISK=local
 
 INITIAL_ADMIN_EMAIL=admin@educare.edu
 INITIAL_ADMIN_USERNAME=admin
-INITIAL_ADMIN_PASSWORD=Educare@2026
+INITIAL_ADMIN_PASSWORD=REPLACE_WITH_UNIQUE_RANDOM_PASSWORD
 ```
+
+Before running the seeder, generate a unique password (for example, `openssl rand -hex 32`) and replace `INITIAL_ADMIN_PASSWORD` in `backend/.env` with it. Do not reuse a published or example password.
 
 Initialize Laravel:
 ```bash
@@ -138,7 +140,7 @@ In **DirectAdmin → Cron Jobs**, add:
 
 ### Step 1.7: First Login Verification
 1. Visit `https://api.mectedu.co.in/api/v1/health` → confirm HTTP `200`.
-2. Visit `https://lms.mectedu.co.in` and sign in with `admin` / `admin@educare.edu` and `Educare@2026`.
+2. Visit `https://lms.mectedu.co.in` and sign in with the configured Super Admin username/email and the unique password set in `INITIAL_ADMIN_PASSWORD`.
 3. Change the initial Super Admin password when prompted.
 
 ---
@@ -186,8 +188,12 @@ SESSION_DRIVER=redis
 BACKUP_ENCRYPTION_KEY=strong_backup_encryption_key
 INITIAL_ADMIN_EMAIL=admin@educare.edu
 INITIAL_ADMIN_USERNAME=admin
-INITIAL_ADMIN_PASSWORD=strong_admin_password
+INITIAL_ADMIN_PASSWORD=REPLACE_WITH_UNIQUE_RANDOM_PASSWORD
 ```
+
+Before running the seeder, generate a unique password (for example, `openssl rand -hex 32`) and set `INITIAL_ADMIN_PASSWORD` in the repository-root `.env`. Keep it private.
+
+For an existing Docker deployment, preserve the current `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` when updating the Compose files. See [the PostgreSQL volume upgrade instructions](./OPERATIONS_AND_DEPLOYMENT.md#3-reproducible-production-deployment-docker-composeprodyml); do not remove the existing volume.
 
 Build frontend & vendor, then launch Docker production stack (`docker-compose.prod.yml`):
 ```bash
@@ -232,7 +238,7 @@ docker compose -f docker-compose.prod.yml exec -T backend php artisan optimize:c
 ## 4. Changing Hosting
 
 Always back up these **three** things before migrating:
-1. `backend/.env` (especially `APP_KEY`)
+1. The repository-root `.env` for Docker deployments, or `backend/.env` for shared-hosting deployments (especially `APP_KEY` and `BACKUP_ENCRYPTION_KEY`)
 2. Your database dump (`.sql` or `.dump`)
 3. `backend/storage/app/private/` (uploaded course/lesson/assignment files)
 
@@ -247,14 +253,43 @@ Always back up these **three** things before migrating:
 ### Scenario B: Shared Hosting (MySQL) → VPS (With Docker + PostgreSQL + Redis)
 1. On the new VPS, clone the repo and start `docker-compose.prod.yml` (Section 2).
 2. Update `.env` from `mysql`/`database` to `pgsql`/`redis` (`DB_HOST=postgres`, `DB_PORT=5432`, `CACHE_STORE=redis`, `SESSION_DRIVER=redis`, `QUEUE_CONNECTION=redis`).
-3. Run `php artisan migrate --force` to create the PostgreSQL schema.
-4. Migrate data from your MySQL `.sql` dump into PostgreSQL (e.g. using `pgloader`).
-5. Copy `backend/storage/app/private/` from the old host to the VPS `backend/storage/app/private/`.
+3. Create a temporary MySQL database and restore the old `.sql` dump into it:
+   ```bash
+   mysql -h MYSQL_HOST -u MYSQL_USER -p TEMP_DATABASE < backup.sql
+   ```
+4. Create a pgloader load file that maps the temporary MySQL schema into Laravel's `public` schema. Run pgloader from an import environment that can reach both databases, attached to the Compose network so PostgreSQL is reachable as `postgres:5432`. URL-encode credentials containing reserved characters:
+   ```lisp
+   LOAD DATABASE
+        FROM mysql://MYSQL_USER:URL_ENCODED_PASSWORD@MYSQL_HOST:3306/TEMP_DATABASE
+        INTO postgresql://DB_USERNAME:URL_ENCODED_PASSWORD@postgres:5432/DB_DATABASE
+
+    WITH include drop,
+         create tables,
+         create indexes,
+         reset sequences
+
+    ALTER SCHEMA 'TEMP_DATABASE' RENAME TO 'public';
+   ```
+   Save it as `mysql-to-postgres.load` and run `pgloader mysql-to-postgres.load`. After the import, apply any pending Laravel migrations against the imported tables with `docker compose -f docker-compose.prod.yml exec -T backend php artisan migrate --force`.
+6. Copy `backend/storage/app/private/` from the old host to the VPS `backend/storage/app/private/`.
 
 ### Scenario C: Docker VPS → Another Docker VPS
-1. Create a fresh backup (`php artisan backup:database`) and copy `backend/.env`, `backend/storage/app/private/`, `docker/certs/`, and the `.dump` file to the new VPS.
+1. Create a fresh backup (`php artisan backup:database`) and copy the repository-root `.env` (including the same `BACKUP_ENCRYPTION_KEY`), `backend/storage/app/private/`, `docker/certs/`, and the backup file to the new VPS.
 2. Start `docker-compose.prod.yml` on the new VPS (`up -d --build`).
-3. Restore the PostgreSQL dump using `pg_restore --clean --if-exists --no-owner -U educare_lms -d educare_lms <backup.dump>`.
+3. Stage and restore the archive. For an encrypted `.dump.enc`, first stage and decrypt it inside the backend container:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T backend sh -c 'cat > /tmp/backup.dump.enc' < backup_file.dump.enc
+   docker compose -f docker-compose.prod.yml exec -T backend php artisan backup:decrypt /tmp/backup.dump.enc /tmp/backup.dump
+   ```
+   For an unencrypted `.dump`, stage it directly:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T backend sh -c 'cat > /tmp/backup.dump' < backup_file.dump
+   ```
+   Stream the PostgreSQL archive from the backend container to `pg_restore` inside the PostgreSQL service:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T backend cat /tmp/backup.dump |
+     docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"'
+   ```
 4. Point DNS to the new VPS IP.
 
 ---

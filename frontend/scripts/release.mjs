@@ -39,10 +39,31 @@ if (bumpType === 'major') {
 const nextVersion = `${major}.${minor}.${patch}`;
 console.log(`Version: ${pkg.version} -> ${nextVersion}${dryRun ? ' (dry-run)' : ''}`);
 
+const appConfigPath = path.join(rootDir, 'backend', 'config', 'app.php');
+const appConfig = fs.readFileSync(appConfigPath, 'utf8');
+const appVersionPattern = /'version'\s*=>\s*env\('APP_VERSION', '([^']*)'\),/;
+if (!appVersionPattern.test(appConfig)) {
+  console.error(`Unable to find APP_VERSION fallback in ${path.relative(rootDir, appConfigPath)}.`);
+  process.exit(1);
+}
+
+const updatedAppConfig = appConfig.replace(
+  appVersionPattern,
+  `'version' => env('APP_VERSION', '${nextVersion}'),`,
+);
+
+const updatedAppVersion = updatedAppConfig.match(appVersionPattern)?.[1];
+if (updatedAppVersion !== nextVersion) {
+  console.error(`Unable to set APP_VERSION fallback to ${nextVersion} in ${path.relative(rootDir, appConfigPath)}.`);
+  process.exit(1);
+}
+
 if (!dryRun) {
   pkg.version = nextVersion;
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(appConfigPath, updatedAppConfig, 'utf8');
 }
+console.log(`Synced ${path.relative(rootDir, appConfigPath)} -> APP_VERSION fallback=${nextVersion}`);
 
 const envFiles = [
   path.join(rootDir, '.env'),

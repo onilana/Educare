@@ -51,13 +51,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_DATABASE:-oni_lms}
-      POSTGRES_USER: ${DB_USERNAME:-oni_lms}
+      POSTGRES_DB: ${DB_DATABASE:-educare_lms}
+      POSTGRES_USER: ${DB_USERNAME:-educare_lms}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-oni_lms} -d ${DB_DATABASE:-oni_lms}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-educare_lms} -d ${DB_DATABASE:-educare_lms}"]
       interval: 10s
       timeout: 5s
       retries: 10

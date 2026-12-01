@@ -56,7 +56,7 @@ class AiAssistantService
                 ],
             ],
             'tokens_count' => 45,
-            'model' => 'oni-rag-tutor',
+            'model' => 'educare-rag-tutor',
         ]);
 
         return $conversation;
@@ -94,7 +94,7 @@ class AiAssistantService
             'content' => $responsePayload['content'],
             'citations' => $responsePayload['citations'],
             'tokens_count' => $responsePayload['tokens'],
-            'model' => 'oni-rag-tutor',
+            'model' => 'educare-rag-tutor',
         ]);
 
         // Update token usage

@@ -30,7 +30,7 @@ class UserManagementTest extends TestCase
 
         $this->admin = User::create([
             'name' => 'Dr. Super Administrator',
-            'email' => 'superadmin@oni-test.edu',
+            'email' => 'superadmin@educare-test.edu',
             'password' => Hash::make('Password@123'),
             'status' => 'active',
         ]);
@@ -38,7 +38,7 @@ class UserManagementTest extends TestCase
 
         $this->teacher = User::create([
             'name' => 'Prof. Charles Xavier',
-            'email' => 'prof.xavier@oni-test.edu',
+            'email' => 'prof.xavier@educare-test.edu',
             'password' => Hash::make('Password@123'),
             'status' => 'active',
         ]);
@@ -46,7 +46,7 @@ class UserManagementTest extends TestCase
 
         $this->student = User::create([
             'name' => 'Jean Grey',
-            'email' => 'jean.grey@oni-test.edu',
+            'email' => 'jean.grey@educare-test.edu',
             'password' => Hash::make('Password@123'),
             'status' => 'active',
         ]);
@@ -79,7 +79,7 @@ class UserManagementTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.email', 'jean.grey@oni-test.edu');
+            ->assertJsonPath('data.0.email', 'jean.grey@educare-test.edu');
     }
 
     public function test_admin_can_create_student_and_teacher(): void
@@ -88,7 +88,7 @@ class UserManagementTest extends TestCase
         $teacherRes = $this->actingAs($this->admin, 'sanctum')
             ->postJson('/api/v1/users', [
                 'name' => 'Dr. Hank McCoy',
-                'email' => 'beast@oni-test.edu',
+                'email' => 'beast@educare-test.edu',
                 'password' => 'XavierSecret@2026',
                 'role' => 'teacher',
                 'department_id' => $this->dept->id,
@@ -100,14 +100,14 @@ class UserManagementTest extends TestCase
             ->assertJsonPath('data.name', 'Dr. Hank McCoy')
             ->assertJsonPath('data.teacher_profile.employee_id_number', 'FAC-009');
 
-        $this->assertDatabaseHas('users', ['email' => 'beast@oni-test.edu']);
+        $this->assertDatabaseHas('users', ['email' => 'beast@educare-test.edu']);
         $this->assertDatabaseHas('teacher_profiles', ['employee_id_number' => 'FAC-009']);
 
         // 2. Create Student
         $studentRes = $this->actingAs($this->admin, 'sanctum')
             ->postJson('/api/v1/users', [
                 'name' => 'Scott Summers',
-                'email' => 'cyclops@oni-test.edu',
+                'email' => 'cyclops@educare-test.edu',
                 'password' => 'XavierSecret@2026',
                 'role' => 'student',
                 'student_id_number' => 'STU-2026-001',
@@ -118,7 +118,7 @@ class UserManagementTest extends TestCase
             ->assertJsonPath('data.name', 'Scott Summers')
             ->assertJsonPath('data.student_profile.student_id_number', 'STU-2026-001');
 
-        $this->assertDatabaseHas('users', ['email' => 'cyclops@oni-test.edu']);
+        $this->assertDatabaseHas('users', ['email' => 'cyclops@educare-test.edu']);
         $this->assertDatabaseHas('student_profiles', ['student_id_number' => 'STU-2026-001']);
     }
 
@@ -177,13 +177,13 @@ class UserManagementTest extends TestCase
             'students' => [
                 [
                     'name' => 'Alice Walker',
-                    'email' => 'alice.walker@oni-test.edu',
+                    'email' => 'alice.walker@educare-test.edu',
                     'student_id_number' => 'STU-2026-001',
                     'phone' => '+15550199',
                 ],
                 [
                     'name' => 'Brian Kernighan',
-                    'email' => 'brian.k@oni-test.edu',
+                    'email' => 'brian.k@educare-test.edu',
                     'student_id_number' => 'STU-2026-002',
                     'phone' => '+15550200',
                 ],
@@ -196,8 +196,8 @@ class UserManagementTest extends TestCase
         $response->assertStatus(200)
             ->assertJsonPath('imported_count', 2);
 
-        $this->assertDatabaseHas('users', ['email' => 'alice.walker@oni-test.edu']);
-        $this->assertDatabaseHas('users', ['email' => 'brian.k@oni-test.edu']);
+        $this->assertDatabaseHas('users', ['email' => 'alice.walker@educare-test.edu']);
+        $this->assertDatabaseHas('users', ['email' => 'brian.k@educare-test.edu']);
         $this->assertDatabaseHas('student_profiles', ['student_id_number' => 'STU-2026-001']);
     }
 }

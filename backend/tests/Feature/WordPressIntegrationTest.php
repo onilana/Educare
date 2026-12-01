@@ -137,7 +137,7 @@ class WordPressIntegrationTest extends TestCase
         $claims = array_merge([
             'iss' => rtrim((string) config('wordpress.url'), '/'),
             'aud' => rtrim((string) config('app.url'), '/'),
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'email_verified' => true,
             'iat' => $now,
             'exp' => $now + 120,
@@ -156,18 +156,18 @@ class WordPressIntegrationTest extends TestCase
         $token = $this->makeSignedSsoToken();
 
         $response = $this->postJson('/api/v1/integrations/wordpress/sso-handshake', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
             'token' => $token,
         ]);
 
         $response->assertStatus(200)
             ->assertJsonPath('message', 'SSO handshake validated.')
-            ->assertJsonPath('user.email', 'alex.turner@oni-test.edu')
+            ->assertJsonPath('user.email', 'alex.turner@educare-test.edu')
             ->assertJsonStructure(['access_token', 'token_type', 'redirect_url']);
 
         $this->assertDatabaseHas('users', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
         ]);
     }
@@ -211,7 +211,7 @@ class WordPressIntegrationTest extends TestCase
             'exp' => time() - 60,
         ]);
         $this->postJson('/api/v1/integrations/wordpress/sso-handshake', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
             'token' => $expiredToken,
         ])->assertStatus(401);
@@ -220,20 +220,20 @@ class WordPressIntegrationTest extends TestCase
             'email_verified' => false,
         ]);
         $this->postJson('/api/v1/integrations/wordpress/sso-handshake', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
             'token' => $unverifiedToken,
         ])->assertStatus(401);
 
         $replayToken = $this->makeSignedSsoToken();
         $this->postJson('/api/v1/integrations/wordpress/sso-handshake', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
             'token' => $replayToken,
         ])->assertStatus(200);
 
         $this->postJson('/api/v1/integrations/wordpress/sso-handshake', [
-            'email' => 'alex.turner@oni-test.edu',
+            'email' => 'alex.turner@educare-test.edu',
             'name' => 'Alex Turner',
             'token' => $replayToken,
         ])->assertStatus(401);

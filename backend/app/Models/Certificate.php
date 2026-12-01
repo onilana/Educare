@@ -63,7 +63,7 @@ class Certificate extends Model
             $year = date('Y');
             $part1 = strtoupper(Str::random(4));
             $part2 = strtoupper(Str::random(4));
-            $code = "ONI-{$year}-{$part1}-{$part2}";
+            $code = "EDU-{$year}-{$part1}-{$part2}";
         } while (self::where('certificate_code', $code)->exists());
 
         return $code;

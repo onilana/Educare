@@ -134,7 +134,7 @@ class DashboardTest extends TestCase
             ->getJson('/api/v1/dashboard/admin');
 
         $response->assertStatus(200)
-            ->assertJsonPath('college.name', 'ONI College of Engineering & Technology')
+            ->assertJsonPath('college.name', 'Edu Care Institute and Higher Education')
             ->assertJsonStructure([
                 'college' => [
                     'name',

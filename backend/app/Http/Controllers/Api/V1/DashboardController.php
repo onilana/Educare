@@ -561,11 +561,11 @@ class DashboardController
 
         return response()->json([
             'college' => [
-                'name' => 'ONI College of Engineering & Technology',
-                'code' => 'ONI-CET',
+                'name' => 'Edu Care Institute and Higher Education',
+                'code' => 'EDUCARE',
                 'domain' => 'lms.yourcollege.edu',
                 'academic_session' => '2026-2027',
-                'system_version' => 'Version 1.0 – Technical Blueprint',
+                'system_version' => 'Educare LMS v' . config('app.version'),
             ],
             'metrics' => [
                 'total_students' => $totalStudents,

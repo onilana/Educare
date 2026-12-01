@@ -44,15 +44,15 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: oni_lms
-      POSTGRES_USER: oni_lms
+      POSTGRES_DB: educare_lms
+      POSTGRES_USER: educare_lms
       POSTGRES_PASSWORD: change-this-local-password
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U oni_lms -d oni_lms"]
+      test: ["CMD-SHELL", "pg_isready -U educare_lms -d educare_lms"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -140,7 +140,7 @@ export const WordPressIntegrationView: React.FC<WordPressIntegrationViewProps> =
       {/* Header Banner */}
       <div className="section-header">
         <div>
-          <span className="badge badge-accent">Milestone 13 &bull; WordPress Ecosystem</span>
+          <span className="badge badge-accent">WordPress Ecosystem</span>
           <h1 className="section-title">WordPress Integration (`oni_lana`)</h1>
           <p className="section-subtitle">
             Bridge between public college website (<a href="https://www.yourcollege.edu" target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>www.yourcollege.edu</a>) and LMS.

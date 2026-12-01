@@ -130,7 +130,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentUser, cours
       {/* Header Banner */}
       <div className="section-header">
         <div>
-          <span className="badge badge-accent">Milestone 11 &bull; Institutional Intelligence</span>
+          <span className="badge badge-accent">Institutional Intelligence</span>
           <h1 className="section-title">Analytics &amp; Academic Reporting</h1>
           <p className="section-subtitle">
             Comprehensive learning velocity metrics, 75% attendance quota audit tracking, grade distribution curves, and CSV report exports.

@@ -212,7 +212,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ currentUser })
       {/* Top Banner */}
       <div className="section-header">
         <div>
-          <span className="badge badge-accent">Milestone 12 &bull; Intelligence &amp; RAG</span>
+          <span className="badge badge-accent">Intelligence &amp; RAG</span>
           <h1 className="section-title">AI Learning Assistant</h1>
           <p className="section-subtitle">
             Course-aware academic tutor grounded in verified syllabus, lecture notes, and learning materials.

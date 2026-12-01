@@ -223,7 +223,7 @@ class AiAssistantTest extends TestCase
             'role' => 'assistant',
             'content' => 'Stored course answer',
             'tokens_count' => 10,
-            'model' => 'oni-rag-tutor',
+            'model' => 'educare-rag-tutor',
         ]);
 
         CourseEnrolment::where('course_id', $this->course->id)

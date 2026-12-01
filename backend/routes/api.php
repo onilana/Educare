@@ -42,10 +42,10 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     });
 
-    // Public Certificate Verification (Epic 9)
+    // Public Certificate Verification
     Route::get('/certificates/verify/{code}', [CertificateController::class, 'verify']);
 
-    // Public WordPress Integration (Milestone 13 - oni_lana)
+    // Public WordPress Integration
     Route::prefix('integrations/wordpress')->group(function (): void {
         Route::get('/catalogue', [WordPressIntegrationController::class, 'catalogue']);
         Route::post('/sso-handshake', [WordPressIntegrationController::class, 'ssoHandshake'])
@@ -246,7 +246,7 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/certificates/{certificate}', [CertificateController::class, 'update']);
         Route::post('/certificates/{certificate}/revoke', [CertificateController::class, 'revoke']);
 
-        // Communication & Live Classes (Milestone 10)
+        // Communication & Live Classes
         Route::prefix('courses/{course}/live-sessions')->group(function (): void {
             Route::get('/', [LiveSessionController::class, 'indexForCourse']);
             Route::post('/', [LiveSessionController::class, 'store']);
@@ -274,7 +274,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/mark-all-read', [NotificationController::class, 'markAllAsRead']);
         });
 
-        // Analytics & Reporting (Milestone 11)
+        // Analytics & Reporting
         Route::prefix('analytics')->group(function (): void {
             Route::get('/student', [AnalyticsController::class, 'student']);
             Route::get('/teacher', [AnalyticsController::class, 'teacher']);
@@ -283,7 +283,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/export/csv', [AnalyticsController::class, 'exportCsv']);
         });
 
-        // AI Learning Assistant (Milestone 12)
+        // AI Learning Assistant
         Route::prefix('ai')->group(function (): void {
             Route::get('/conversations', [AiAssistantController::class, 'indexConversations']);
             Route::post('/conversations', [AiAssistantController::class, 'storeConversation']);
@@ -293,7 +293,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/usage', [AiAssistantController::class, 'usageStats']);
         });
 
-        // WordPress Integration (Milestone 13 - oni_lana) - Restricted to Super Admin
+        // WordPress Integration - Restricted to Super Admin
         Route::prefix('integrations/wordpress')->middleware('role:super_admin')->group(function (): void {
             Route::get('/status', [WordPressIntegrationController::class, 'status']);
             Route::post('/sync-notices', [WordPressIntegrationController::class, 'syncNotices']);

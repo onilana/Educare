@@ -36,6 +36,10 @@ class BackupService
             $filename = "edu_care_backup_pgsql_{$timestamp}.dump";
             $targetPath = $this->backupDir . DIRECTORY_SEPARATOR . $filename;
             $this->dumpPostgres($targetPath);
+        } elseif (in_array($dbDefault, ['mysql', 'mariadb'], true)) {
+            $filename = "edu_care_backup_{$dbDefault}_{$timestamp}.sql";
+            $targetPath = $this->backupDir . DIRECTORY_SEPARATOR . $filename;
+            $this->dumpMysql($targetPath, $dbDefault);
         } elseif ($dbDefault === 'sqlite') {
             $filename = "edu_care_backup_sqlite_{$timestamp}.sqlite";
             $targetPath = $this->backupDir . DIRECTORY_SEPARATOR . $filename;
@@ -87,6 +91,13 @@ class BackupService
         if (str_ends_with($safeFilename, '.sqlite')) {
             $header = file_get_contents($path, false, null, 0, 15);
             $isValid = $header === 'SQLite format 3';
+        } elseif (str_ends_with($safeFilename, '.sql')) {
+            $sample = (string) file_get_contents($path, false, null, 0, 4096);
+            $isValid = str_contains($sample, 'CREATE TABLE')
+                || str_contains($sample, 'INSERT INTO')
+                || str_contains($sample, '-- MySQL dump')
+                || str_contains($sample, '-- MariaDB dump')
+                || str_contains($sample, '-- Edu Care SQL Backup');
         } elseif (str_ends_with($safeFilename, '.enc')) {
             $encryptionKey = (string) env('BACKUP_ENCRYPTION_KEY', '');
             $isValid = $encryptionKey !== '' && $this->verifyEncryptedPayload($path, $encryptionKey);
@@ -348,6 +359,102 @@ class BackupService
         if (!$process->isSuccessful()) {
             File::delete($targetPath);
             throw new \RuntimeException('pg_dump failed: ' . trim($process->getErrorOutput()));
+        }
+    }
+
+    private function dumpMysql(string $targetPath, string $connection = 'mysql'): void
+    {
+        $conn = config("database.connections.{$connection}", []);
+        $host = (string) ($conn['host'] ?? '127.0.0.1');
+        $port = (string) ($conn['port'] ?? '3306');
+        $database = (string) ($conn['database'] ?? '');
+        $username = (string) ($conn['username'] ?? '');
+        $password = (string) ($conn['password'] ?? '');
+
+        if ($database === '' || $username === '') {
+            throw new \RuntimeException('MySQL connection credentials are incomplete.');
+        }
+
+        $dumpBinary = (string) env('MYSQLDUMP_PATH', 'mysqldump');
+        $processError = null;
+
+        if (function_exists('proc_open')) {
+            try {
+                $process = new Process(
+                    [
+                        $dumpBinary,
+                        '--host=' . $host,
+                        '--port=' . $port,
+                        '--user=' . $username,
+                        '--single-transaction',
+                        '--routines',
+                        '--triggers',
+                        '--result-file=' . $targetPath,
+                        $database,
+                    ],
+                    null,
+                    ['MYSQL_PWD' => $password]
+                );
+                $process->setTimeout(300);
+                $process->run();
+
+                if ($process->isSuccessful() && File::exists($targetPath) && File::size($targetPath) > 0) {
+                    return;
+                }
+
+                $processError = trim($process->getErrorOutput()) ?: ('Exit code ' . $process->getExitCode());
+                File::delete($targetPath);
+            } catch (\Throwable $e) {
+                $processError = $e->getMessage();
+                File::delete($targetPath);
+            }
+        }
+
+        // Fallback to pure PHP PDO SQL export if mysqldump binary or proc_open is unavailable on shared hosting
+        try {
+            $this->dumpMysqlViaPdo($targetPath, $host, $port, $database, $username, $password);
+        } catch (\Throwable $pdoError) {
+            File::delete($targetPath);
+            $detail = $processError ? "mysqldump ({$processError}); PDO fallback ({$pdoError->getMessage()})" : $pdoError->getMessage();
+            throw new \RuntimeException('MySQL backup failed: ' . $detail);
+        }
+    }
+
+    private function dumpMysqlViaPdo(string $targetPath, string $host, string $port, string $database, string $username, string $password): void
+    {
+        $dsn = "mysql:host={$host};port={$port};dbname={$database};charset=utf8mb4";
+        $pdo = new \PDO($dsn, $username, $password, [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+        ]);
+
+        $handle = fopen($targetPath, 'wb');
+        if ($handle === false) {
+            throw new \RuntimeException('Unable to open backup file for writing.');
+        }
+
+        try {
+            fwrite($handle, "-- Edu Care SQL Backup\n-- Database: `{$database}`\n-- Generated: " . now()->toIso8601String() . "\n\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+
+            $tables = $pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_COLUMN);
+            foreach ($tables as $table) {
+                $safeTable = str_replace('`', '``', (string) $table);
+                $createRow = $pdo->query("SHOW CREATE TABLE `{$safeTable}`")->fetch(\PDO::FETCH_NUM);
+                if (!empty($createRow[1])) {
+                    fwrite($handle, "DROP TABLE IF EXISTS `{$safeTable}`;\n{$createRow[1]};\n\n");
+                }
+
+                $stmt = $pdo->query("SELECT * FROM `{$safeTable}`");
+                while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+                    $cols = array_map(fn ($c) => '`' . str_replace('`', '``', (string) $c) . '`', array_keys($row));
+                    $vals = array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
+                    fwrite($handle, "INSERT INTO `{$safeTable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ");\n");
+                }
+                fwrite($handle, "\n");
+            }
+
+            fwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
+        } finally {
+            fclose($handle);
         }
     }
 

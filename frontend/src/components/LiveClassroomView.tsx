@@ -306,7 +306,7 @@ export const LiveClassroomView: React.FC<LiveClassroomViewProps> = ({ currentUse
       {/* Header Banner */}
       <div className="section-header">
         <div>
-          <span className="badge badge-accent">Milestone 10 &bull; Real-time Engagement</span>
+          <span className="badge badge-accent">Real-time Engagement</span>
           <h1 className="section-title">Communication &amp; Live Classroom</h1>
           <p className="section-subtitle">
             Virtual live lectures, multi-provider meeting adapters (Jitsi, Zoom, Meet, Teams), server-gated access control, campus announcements, and activity dispatch.

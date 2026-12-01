@@ -214,8 +214,8 @@ class RoleAndPermissionSeeder extends Seeder
             $superAdmin->roles()->syncWithoutDetaching([$roles[Role::SUPER_ADMIN]->id]);
         }
 
-        // 5. Demo accounts (only seeded in local/testing environments, never in production)
-        if (!app()->environment(['local', 'testing'])) {
+        // 5. Demo accounts (only seeded during automated testing; never in local/production)
+        if (!app()->environment('testing')) {
             return;
         }
 

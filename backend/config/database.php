@@ -17,8 +17,8 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
-            'database' => env('DB_DATABASE', 'oni_lms'),
-            'username' => env('DB_USERNAME', 'oni_lms'),
+            'database' => env('DB_DATABASE', 'educare_lms'),
+            'username' => env('DB_USERNAME', 'educare_lms'),
             'password' => env('DB_PASSWORD', ''),
             'charset' => 'utf8',
             'prefix' => '',
@@ -35,7 +35,7 @@ return [
         'client' => env('REDIS_CLIENT', 'predis'),
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
-            'prefix' => env('REDIS_PREFIX', Str::slug(env('APP_NAME', 'oni-lms')).'-database-'),
+            'prefix' => env('REDIS_PREFIX', Str::slug(env('APP_NAME', 'educare-lms')).'-database-'),
         ],
         'default' => [
             'url' => env('REDIS_URL'),

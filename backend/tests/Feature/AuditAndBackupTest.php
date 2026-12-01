@@ -117,6 +117,43 @@ class AuditAndBackupTest extends TestCase
         }
     }
 
+    public function test_mysql_backup_requires_credentials(): void
+    {
+        $originalDefault = config('database.default');
+        config([
+            'database.default' => 'mysql',
+            'database.connections.mysql.database' => '',
+            'database.connections.mysql.username' => '',
+        ]);
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('MySQL connection credentials are incomplete.');
+            app(\App\Services\BackupService::class)->createBackup();
+        } finally {
+            config(['database.default' => $originalDefault]);
+        }
+    }
+
+    public function test_sql_backup_verification_detects_valid_and_invalid_sql_files(): void
+    {
+        $service = app(\App\Services\BackupService::class);
+        $dir = $service->getBackupDirectory();
+        $validFile = 'test_valid_mysql_backup.sql';
+        $invalidFile = 'test_invalid_mysql_backup.sql';
+
+        file_put_contents($dir . DIRECTORY_SEPARATOR . $validFile, "-- Edu Care SQL Backup\nCREATE TABLE users (id CHAR(36));\n");
+        file_put_contents($dir . DIRECTORY_SEPARATOR . $invalidFile, 'not a sql dump');
+
+        try {
+            $this->assertTrue($service->verifyBackup($validFile)['is_valid']);
+            $this->assertFalse($service->verifyBackup($invalidFile)['is_valid']);
+        } finally {
+            @unlink($dir . DIRECTORY_SEPARATOR . $validFile);
+            @unlink($dir . DIRECTORY_SEPARATOR . $invalidFile);
+        }
+    }
+
     public function test_backup_decryption_streams_the_existing_encryption_format_and_removes_stale_output(): void
     {
         $key = 'test-backup-encryption-key';
@@ -127,8 +164,8 @@ class AuditAndBackupTest extends TestCase
         $this->assertNotFalse($ciphertext);
         $encrypted = $iv.hash_hmac('sha256', $iv.$ciphertext, $derivedKey, true).$ciphertext;
 
-        $source = tempnam(sys_get_temp_dir(), 'oni-backup-encrypted-');
-        $destination = tempnam(sys_get_temp_dir(), 'oni-backup-decrypted-');
+        $source = tempnam(sys_get_temp_dir(), 'educare-backup-encrypted-');
+        $destination = tempnam(sys_get_temp_dir(), 'educare-backup-decrypted-');
         $this->assertNotFalse($source);
         $this->assertNotFalse($destination);
 

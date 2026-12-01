@@ -18,8 +18,11 @@ import {
   Sparkles,
   Globe,
   HardDrive,
-  ShieldAlert
+  ShieldAlert,
+  Menu,
+  X
 } from 'lucide-react';
+import pkg from '../package.json';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginModal } from './components/LoginModal';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
@@ -52,6 +55,7 @@ function MainApp() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState('');
   const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [userDirectorySection, setUserDirectorySection] = useState<'admins' | 'teachers' | 'students' | 'all'>('admins');
 
   useEffect(() => {
@@ -122,13 +126,35 @@ function MainApp() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {isMobileMenuOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={`sidebar ${isMobileMenuOpen ? 'open' : ''}`}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('.nav-item')) {
+            setIsMobileMenuOpen(false);
+          }
+        }}
+      >
         <div className="brand">
-          <span className="brand-mark">O</span>
+          <span className="brand-mark">E</span>
           <div>
             <strong>Edu Care</strong>
             <small>College Learning Portal</small>
           </div>
+          <button
+            type="button"
+            className="mobile-close-btn"
+            onClick={() => setIsMobileMenuOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={20} />
+          </button>
         </div>
 
         <div className="nav-label">WORKSPACE</div>
@@ -290,19 +316,35 @@ function MainApp() {
               </button>
             </div>
           ) : (
-            <button className="btn btn-secondary btn-block" onClick={() => setIsLoginOpen(true)}>
+            <button
+              className="btn btn-secondary btn-block"
+              onClick={() => {
+                setIsLoginOpen(true);
+                setIsMobileMenuOpen(false);
+              }}
+            >
               <LogIn size={15} />
               <span>Sign In</span>
             </button>
           )}
-          <div className="version-tag">Blueprint v1.0 · Complete Architecture</div>
+          <div className="version-tag">Educare LMS v{pkg.version}</div>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
-          <div>
-            <span className="eyebrow">COLLEGE LEARNING PLATFORM</span>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={isMobileMenuOpen}
+            >
+              <Menu size={22} />
+            </button>
+            <div>
+              <span className="eyebrow">COLLEGE LEARNING PLATFORM</span>
             <h1>
               {currentView === 'academic'
                 ? 'Academic Management'
@@ -338,6 +380,7 @@ function MainApp() {
                 ? 'Faculty Instructional Dashboard'
                 : 'Student Learning Dashboard'}
             </h1>
+            </div>
           </div>
           <div className="topbar-actions">
             {user ? (
@@ -529,7 +572,7 @@ function MainApp() {
       </>
     )}
 
-        <p className="footnote">Edu Care Learning Management System · College Technical Blueprint Architecture v1.0 Operational</p>
+        <p className="footnote">Educare LMS v{pkg.version}</p>
       </main>
 
       <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />

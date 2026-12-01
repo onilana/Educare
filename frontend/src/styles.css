@@ -147,7 +147,21 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
   margin-bottom: 28px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mobile-menu-btn,
+.mobile-close-btn,
+.sidebar-backdrop {
+  display: none;
 }
 
 .topbar h1 {
@@ -431,7 +445,7 @@ body {
   margin-bottom: 14px;
 }
 
-/* Architecture Milestone Cards */
+/* Architecture Feature Cards */
 .architecture-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -694,47 +708,96 @@ body {
 }
 
 /* Responsive */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .sidebar {
-    width: 66px;
-    padding: 20px 8px;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 268px;
+    max-width: 85vw;
+    padding: 24px 16px;
+    z-index: 1000;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    overflow-y: auto;
+    box-shadow: none;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 8px 0 30px rgba(15, 23, 42, 0.35);
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    z-index: 999;
+    backdrop-filter: blur(2px);
+  }
+  .mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid #dce3ee;
+    background: #fff;
+    color: #172033;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .mobile-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: none;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
   }
   .brand {
-    padding: 0 5px 35px;
-  }
-  .brand > div, .nav-label, .nav-item:not(.active), .user-sidebar-info, .version-tag {
-    display: none;
-  }
-  .brand-mark {
-    width: 42px;
-    height: 42px;
-  }
-  .nav-item {
-    justify-content: center;
-    padding: 0;
-    font-size: 0;
+    padding: 0 4px 24px;
   }
   .main {
-    padding: 25px 16px;
+    padding: 20px 16px;
+    min-width: 0;
+    width: 100%;
+    overflow-x: hidden;
   }
-  .welcome {
-    padding: 24px;
-    min-height: 160px;
+  .topbar {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
   }
-  .welcome h2 {
-    font-size: 22px;
-  }
-  .welcome-icon {
-    width: 48px;
-  }
-  .stats {
-    grid-template-columns: 1fr;
-  }
-  .health-grid, .architecture-grid {
-    grid-template-columns: 1fr;
+  .topbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
   .topbar h1 {
-    font-size: 23px;
+    font-size: 21px;
+  }
+  .welcome {
+    padding: 22px;
+    min-height: 150px;
+  }
+  .welcome h2 {
+    font-size: 21px;
+  }
+  .welcome-icon {
+    width: 44px;
+  }
+  .stats,
+  .health-grid,
+  .architecture-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -4141,7 +4204,7 @@ body {
 }
 
 /* ==========================================================================
-   Milestone 10: Communication & Live Classroom Styles
+   Communication & Live Classroom Styles
    ========================================================================== */
 
 .communication-workspace {
@@ -4448,7 +4511,7 @@ body {
 }
 
 /* ==========================================================================
-   Milestone 11: Analytics & Academic Reporting Styles
+   Analytics & Academic Reporting Styles
    ========================================================================== */
 
 .analytics-workspace {

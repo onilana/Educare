@@ -29,9 +29,9 @@
      ```
   2. Create the restore database in the PostgreSQL service, then stream the archive to `pg_restore`:
      ```bash
-     docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" oni_lms_restore'
+     docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'createdb -U "$POSTGRES_USER" educare_lms_restore'
      docker compose -f docker-compose.prod.yml exec -T backend cat /tmp/backup.dump |
-       docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --username="$POSTGRES_USER" --dbname=oni_lms_restore'
+       docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --username="$POSTGRES_USER" --dbname=educare_lms_restore'
      ```
      PostgreSQL ports are not published in the production stack, so restore commands run in the `postgres` service. Keep `BACKUP_ENCRYPTION_KEY` available in the backend container and retain it with the archive; encrypted backups cannot be restored without it.
      The production Compose file does not declare a backend memory limit, and this checkout contains no representative production PostgreSQL archives or container memory measurements, so production-size headroom cannot be verified here. The restore command verifies and decrypts in 64 KiB chunks, so its working memory does not grow with archive size. A 32 MiB test archive was restored and hash-verified with PHP limited to 16 MiB; the regression test also covers a multi-chunk archive. This bounded-memory check does not establish production backup-size headroom.

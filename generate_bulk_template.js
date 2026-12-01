@@ -1,10 +1,10 @@
 /**
  * Edu Care — Bulk Enrollment Excel Template Generator
- * Run from: e:\oni-lms\frontend (so node_modules/xlsx is on the path)
+ * Run from: e:\educare-lms\frontend (so node_modules/xlsx is on the path)
  * Usage: node ../generate_bulk_template.js
  */
 
-const XLSX = require('E:\\oni-lms\\frontend\\node_modules\\xlsx\\xlsx.js');
+const XLSX = require('E:\\educare-lms\\frontend\\node_modules\\xlsx\\xlsx.js');
 const path = require('path');
 
 const wb = XLSX.utils.book_new();

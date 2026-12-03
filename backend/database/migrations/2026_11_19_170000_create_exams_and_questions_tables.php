@@ -62,8 +62,8 @@ return new class extends Migration
             $table->foreignUuid('exam_id')->constrained('exams')->cascadeOnDelete();
             $table->foreignUuid('user_id')->constrained('users')->cascadeOnDelete();
             $table->integer('attempt_number')->default(1);
-            $table->timestamp('started_at');
-            $table->timestamp('expires_at');
+            $table->timestamp('started_at')->useCurrent();
+            $table->timestamp('expires_at')->nullable();
             $table->timestamp('submitted_at')->nullable();
             $table->string('status')->default('in_progress'); // in_progress, submitted, timed_out, evaluated
             $table->decimal('score', 6, 2)->nullable();

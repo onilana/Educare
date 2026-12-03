@@ -2,30 +2,41 @@ services:
   backend:
     build:
       context: ./backend
+      target: production
     working_dir: /var/www/html
     restart: unless-stopped
     command: sh -c "php artisan config:cache && php artisan route:cache && php-fpm -F"
     volumes:
-      - ./backend:/var/www/html
+      - backend_storage:/var/www/html/storage/app
+      - backend_logs:/var/www/html/storage/logs
       - backend_backups:/var/www/html/storage/app/backups
     env_file:
       - .env
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
+      storage-migrate:
+        condition: service_completed_successfully
 
   scheduler:
     build:
       context: ./backend
+      target: production
     working_dir: /var/www/html
     restart: unless-stopped
     command: sh -c "php artisan schedule:work"
     volumes:
-      - ./backend:/var/www/html
+      - backend_storage:/var/www/html/storage/app
+      - backend_logs:/var/www/html/storage/logs
       - backend_backups:/var/www/html/storage/app/backups
     env_file:
       - .env
@@ -35,7 +46,26 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
+      storage-migrate:
+        condition: service_completed_successfully
+
+  storage-migrate:
+    build:
+      context: ./backend
+      target: production
+    user: root
+    restart: "no"
+    command: >-
+      sh -c "find /legacy-storage/app -mindepth 1 -maxdepth 1 ! -name backups
+      -exec cp -an {} /var/www/html/storage/app/ \; &&
+      chown -R www-data:www-data /var/www/html/storage/app
+      /var/www/html/storage/logs"
+    volumes:
+      - ./backend/storage/app:/legacy-storage/app:ro
+      - backend_storage:/var/www/html/storage/app
+      - backend_logs:/var/www/html/storage/logs
+      - backend_backups:/var/www/html/storage/app/backups
 
   nginx:
     image: nginx:1.27-alpine
@@ -45,11 +75,12 @@ services:
       - "443:443"
     volumes:
       - ./frontend/dist:/var/www/frontend:ro
-      - ./backend:/var/www/html:ro
+      - ./backend/public:/var/www/html/public:ro
       - ./docker/nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
       - ./docker/certs:/etc/nginx/certs:ro
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
@@ -72,8 +103,15 @@ services:
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres_data:
   redis_data:
+  backend_storage:
+  backend_logs:
   backend_backups:

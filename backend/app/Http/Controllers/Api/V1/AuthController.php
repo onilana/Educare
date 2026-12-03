@@ -39,22 +39,26 @@ class AuthController
             ], 403);
         }
 
-        $deviceName = $credentials['device_name'] ?? 'web-client';
-        $token = $user->createToken($deviceName)->plainTextToken;
-
-        if ($request->hasSession()) {
+        $hasSession = $request->hasSession();
+        if ($hasSession) {
             Auth::guard('web')->login($user);
             $request->session()->regenerate();
         }
 
+        $token = null;
+        if (! $hasSession || $request->boolean('issue_token')) {
+            $deviceName = $credentials['device_name'] ?? 'api-client';
+            $token = $user->createToken($deviceName)->plainTextToken;
+        }
+
         $user->forceFill(['last_login_at' => now()])->save();
 
-        return response()->json([
+        return response()->json(array_filter([
             'token' => $token,
-            'token_type' => 'Bearer',
+            'token_type' => $token ? 'Bearer' : null,
             'must_change_password' => (bool) $user->must_change_password,
             'user' => new UserResource($user),
-        ]);
+        ], static fn ($value) => $value !== null));
     }
 
     public function me(Request $request): JsonResponse

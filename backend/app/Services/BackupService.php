@@ -88,16 +88,19 @@ class BackupService
             throw new \RuntimeException('Backup archive is empty.');
         }
 
-        $isValid = true;
+        $isValid = false;
         if (str_ends_with($safeFilename, '.sqlite')) {
             $header = file_get_contents($path, false, null, 0, 15);
             $isValid = $header === 'SQLite format 3';
+        } elseif (str_ends_with($safeFilename, '.dump')) {
+            $isValid = $this->verifyPostgresDump($path);
         } elseif (str_ends_with($safeFilename, '.sql')) {
             $sample = (string) file_get_contents($path, false, null, 0, 4096);
             $isValid = str_contains($sample, 'CREATE TABLE')
                 || str_contains($sample, 'INSERT INTO')
                 || str_contains($sample, '-- MySQL dump')
                 || str_contains($sample, '-- MariaDB dump')
+                || str_contains($sample, '-- PostgreSQL database dump')
                 || str_contains($sample, '-- Edu Care SQL Backup');
         } elseif (str_ends_with($safeFilename, '.enc')) {
             $encryptionKey = (string) env('BACKUP_ENCRYPTION_KEY', '');
@@ -110,6 +113,31 @@ class BackupService
             'sha256' => hash_file('sha256', $path),
             'is_valid' => $isValid,
         ];
+    }
+
+    /**
+     * Validate a PostgreSQL custom-format (.dump) archive via magic header and pg_restore --list when available.
+     */
+    private function verifyPostgresDump(string $path): bool
+    {
+        $header = file_get_contents($path, false, null, 0, 5);
+        if ($header !== 'PGDMP') {
+            return false;
+        }
+
+        // Run pg_restore --list when pg_restore is installed on the host/container
+        $probe = new Process(['pg_restore', '--version']);
+        $probe->setTimeout(5);
+        $probe->run();
+        if (! $probe->isSuccessful()) {
+            return true;
+        }
+
+        $check = new Process(['pg_restore', '--list', $path]);
+        $check->setTimeout(30);
+        $check->run();
+
+        return $check->isSuccessful() && trim($check->getOutput()) !== '';
     }
 
     public function decryptBackupFile(string $sourcePath, string $destinationPath, string $key): void

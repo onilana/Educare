@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
+import DOMPurify from 'dompurify';
 import {
   AlertCircle,
   Download,
@@ -17,6 +18,134 @@ import {
 } from 'lucide-react';
 
 const SPREADSHEET_PAGE_SIZE = 100;
+
+const APPROVED_EMBED_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'player.vimeo.com',
+  'vimeo.com',
+  'docs.google.com',
+  'drive.google.com',
+  'loom.com',
+  'www.loom.com',
+  'teams.microsoft.com',
+  'zoom.us',
+]);
+
+function extractRawSrc(input: string): string {
+  const trimmed = input.trim();
+  if (!/^<iframe(?:\s|>)/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  const parsedDocument = new DOMParser().parseFromString(trimmed, 'text/html');
+  return parsedDocument.querySelector('iframe')?.getAttribute('src')?.trim() || '';
+}
+
+function resolveHttpUrl(candidate: string): URL | null {
+  if (candidate.startsWith('//') || candidate.startsWith('\\\\') || candidate.startsWith('/\\')) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(candidate, window.location.href);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalPath(candidate: string, parsed: URL): boolean {
+  return candidate.startsWith('/')
+    && !candidate.startsWith('//')
+    && !candidate.startsWith('/\\')
+    && parsed.origin === window.location.origin;
+}
+
+function isSafeHttpUrl(rawUrl: string): string | null {
+  const candidate = extractRawSrc(rawUrl);
+  const parsed = resolveHttpUrl(candidate);
+  if (!parsed) {
+    return null;
+  }
+  if (isLocalPath(candidate, parsed)) {
+    return candidate;
+  }
+  return parsed.toString();
+}
+
+function extractApprovedEmbedUrl(input: string): string | null {
+  const candidate = extractRawSrc(input);
+  const parsed = resolveHttpUrl(candidate);
+  if (!parsed) {
+    return null;
+  }
+  if (isLocalPath(candidate, parsed)) {
+    return candidate;
+  }
+  if (parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === window.location.hostname.toLowerCase() || APPROVED_EMBED_HOSTS.has(host)) {
+    return parsed.toString();
+  }
+
+  return null;
+}
+
+function sanitizeDocxHtml(html: string): string {
+  const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+  const scopedIds = new Map<string, string>();
+
+  parsedDocument.body.querySelectorAll('[id]').forEach((element) => {
+    const id = element.getAttribute('id') || '';
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/.test(id)) {
+      element.removeAttribute('id');
+      return;
+    }
+
+    const scopedId = `docx-${id}`;
+    scopedIds.set(id, scopedId);
+    element.setAttribute('id', scopedId);
+  });
+
+  parsedDocument.body.querySelectorAll('a[href^="#"]').forEach((anchor) => {
+    const href = anchor.getAttribute('href') || '';
+    let targetId = href.slice(1);
+    try {
+      targetId = decodeURIComponent(targetId);
+    } catch {
+      anchor.removeAttribute('href');
+      return;
+    }
+
+    const scopedId = scopedIds.get(targetId);
+    if (scopedId) {
+      anchor.setAttribute('href', `#${encodeURIComponent(scopedId)}`);
+    } else {
+      anchor.removeAttribute('href');
+    }
+  });
+
+  return DOMPurify.sanitize(parsedDocument.body.innerHTML, {
+    ALLOWED_TAGS: [
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'p', 'br', 'hr', 'blockquote', 'pre', 'code',
+      'ul', 'ol', 'li',
+      'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'span',
+      'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+      'a', 'img',
+    ],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'class', 'id'],
+    ALLOW_DATA_ATTR: false,
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'form'],
+    FORBID_ATTR: ['srcdoc', 'onerror', 'onload', 'onclick', 'onmouseover'],
+  });
+}
 
 interface DocumentViewerProps {
   type: 'video' | 'pdf' | 'doc' | 'word' | 'excel' | 'spreadsheet' | 'link' | 'embed' | 'text';
@@ -83,7 +212,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         .then((buffer) => mammoth.convertToHtml({ arrayBuffer: buffer }))
         .then((result) => {
           if (isSubscribed) {
-            setDocHtml(result.value);
+            setDocHtml(sanitizeDocxHtml(result.value));
             setLoading(false);
           }
         })
@@ -165,10 +294,13 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   const getVideoSource = (videoInput: string) => {
     const raw = videoInput.trim();
 
-    // Check if input is an iframe tag
-    const iframeSrcMatch = raw.match(/<iframe.*?src=["'](.*?)["']/i);
-    if (iframeSrcMatch && iframeSrcMatch[1]) {
-      return { type: 'iframe', src: iframeSrcMatch[1] };
+    // Check if input is an iframe tag — only allow approved HTTPS embed origins
+    if (/^\s*<iframe/i.test(raw)) {
+      const approved = extractApprovedEmbedUrl(raw);
+      if (approved) {
+        return { type: 'iframe', src: approved };
+      }
+      return { type: 'html5', src: '' };
     }
 
     // YouTube URLs
@@ -415,37 +547,49 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         )}
 
         {/* 5. LINK OR EMBED RESOURCE */}
-        {isLinkOrEmbed && effectiveUrl && (
-          <div className="link-embed-viewport-container">
-            {effectiveUrl.startsWith('<iframe') ? (
-              <div
-                className="raw-embed-wrapper"
-                dangerouslySetInnerHTML={{ __html: effectiveUrl }}
-              />
-            ) : (
-              <iframe
-                src={effectiveUrl}
-                title={title}
-                className="embedded-web-iframe"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-              />
-            )}
-            <div className="link-card-footer">
-              <div>
-                <strong>{title}</strong>
-                <p className="text-muted">{effectiveUrl}</p>
+        {isLinkOrEmbed && effectiveUrl && (() => {
+          const approvedEmbedUrl = extractApprovedEmbedUrl(effectiveUrl);
+          const safeExternalUrl = isSafeHttpUrl(effectiveUrl);
+
+          return (
+            <div className="link-embed-viewport-container">
+              {approvedEmbedUrl ? (
+                <iframe
+                  src={approvedEmbedUrl}
+                  title={title}
+                  className="embedded-web-iframe"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="viewer-empty-sheet">
+                  <AlertCircle size={24} />
+                  <p>
+                    Embedded preview is restricted to approved HTTPS providers.
+                    {safeExternalUrl ? ' Use the button below to open this resource safely.' : ''}
+                  </p>
+                </div>
+              )}
+              <div className="link-card-footer">
+                <div>
+                  <strong>{title}</strong>
+                  {safeExternalUrl && <p className="text-muted">{safeExternalUrl}</p>}
+                </div>
+                {safeExternalUrl && (
+                  <a
+                    href={safeExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary btn-sm"
+                  >
+                    <ExternalLink size={14} /> Open in New Window
+                  </a>
+                )}
               </div>
-              <a
-                href={effectiveUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary btn-sm"
-              >
-                <ExternalLink size={14} /> Open in New Window
-              </a>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Fallback if no URL provided */}
         {!effectiveUrl && !content && (

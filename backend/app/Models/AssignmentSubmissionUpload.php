@@ -14,6 +14,7 @@ class AssignmentSubmissionUpload extends Model
     protected $fillable = [
         'assignment_id',
         'user_id',
+        'disk',
         'storage_path',
         'original_name',
     ];

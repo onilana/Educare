@@ -177,6 +177,25 @@ class AuditAndBackupTest extends TestCase
         }
     }
 
+    public function test_postgres_dump_and_unknown_extension_verification_reject_invalid_archives(): void
+    {
+        $service = app(\App\Services\BackupService::class);
+        $dir = $service->getBackupDirectory();
+        $invalidDump = 'test_invalid_pgsql_backup.dump';
+        $unknownExt = 'test_unknown_backup.txt';
+
+        file_put_contents($dir . DIRECTORY_SEPARATOR . $invalidDump, 'not a postgres custom dump');
+        file_put_contents($dir . DIRECTORY_SEPARATOR . $unknownExt, 'arbitrary content');
+
+        try {
+            $this->assertFalse($service->verifyBackup($invalidDump)['is_valid']);
+            $this->assertFalse($service->verifyBackup($unknownExt)['is_valid']);
+        } finally {
+            @unlink($dir . DIRECTORY_SEPARATOR . $invalidDump);
+            @unlink($dir . DIRECTORY_SEPARATOR . $unknownExt);
+        }
+    }
+
     public function test_backup_decryption_streams_the_existing_encryption_format_and_removes_stale_output(): void
     {
         $key = 'test-backup-encryption-key';

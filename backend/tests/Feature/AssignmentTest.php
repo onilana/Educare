@@ -20,6 +20,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
 use Tests\TestCase;
 
 class AssignmentTest extends TestCase
@@ -334,7 +336,8 @@ class AssignmentTest extends TestCase
 
     public function test_private_assignment_attachment_upload_submission_and_download_access(): void
     {
-        Storage::fake('local');
+        Storage::fake('s3');
+        config(['lms.attachments_disk' => 's3']);
         $assignment = Assignment::create([
             'course_id' => $this->course->id,
             'title' => 'File-or-text assignment',
@@ -352,7 +355,8 @@ class AssignmentTest extends TestCase
             ->assertJsonPath('attachment_name', 'solution.pdf');
         $reference = $uploadResponse->json('attachment_reference');
         $upload = AssignmentSubmissionUpload::findOrFail($reference);
-        Storage::disk('local')->assertExists($upload->storage_path);
+        $this->assertSame('s3', $upload->disk);
+        Storage::disk('s3')->assertExists($upload->storage_path);
 
         $anotherStudent = User::factory()->create();
         $anotherStudent->roles()->attach(Role::where('name', Role::STUDENT)->value('id'));
@@ -405,6 +409,75 @@ class AssignmentTest extends TestCase
         $this->actingAs($unrelatedTeacher)
             ->get('/api/v1/submissions/'.$submission->id.'/attachment')
             ->assertForbidden();
+    }
+
+    public function test_legacy_assignment_attachments_use_local_storage_after_disk_switch(): void
+    {
+        Storage::fake('local');
+        Storage::fake('s3');
+        config(['lms.attachments_disk' => 's3']);
+
+        $assignment = Assignment::create([
+            'course_id' => $this->course->id,
+            'title' => 'Legacy file assignment',
+            'due_date' => now()->addDay(),
+            'submission_type' => 'file',
+            'status' => 'published',
+        ]);
+        $path = "assignment-submissions/{$assignment->id}/{$this->enrolledStudent->id}/legacy.pdf";
+        Storage::disk('local')->put($path, 'legacy attachment data');
+
+        $upload = AssignmentSubmissionUpload::create([
+            'assignment_id' => $assignment->id,
+            'user_id' => $this->enrolledStudent->id,
+            'storage_path' => $path,
+            'original_name' => 'legacy.pdf',
+        ]);
+
+        $submissionResponse = $this->actingAs($this->enrolledStudent)
+            ->postJson('/api/v1/assignments/'.$assignment->id.'/submit', [
+                'attachment_path' => $upload->id,
+            ])
+            ->assertCreated();
+
+        $downloadResponse = $this->actingAs($this->enrolledStudent)
+            ->get('/api/v1/submissions/'.$submissionResponse->json('submission.id').'/attachment')
+            ->assertOk();
+
+        $this->assertSame('legacy attachment data', $downloadResponse->streamedContent());
+    }
+
+    public function test_failed_attachment_write_does_not_create_upload_record(): void
+    {
+        Storage::fake('public');
+        config(['lms.attachments_disk' => 'public']);
+
+        $assignment = Assignment::create([
+            'course_id' => $this->course->id,
+            'title' => 'Rejected file assignment',
+            'due_date' => now()->addDay(),
+            'submission_type' => 'file',
+            'status' => 'published',
+        ]);
+
+        $reference = '00000000-0000-4000-8000-000000000001';
+        $file = UploadedFile::fake()->create('rejected.pdf', 10);
+        $extension = strtolower($file->guessExtension() ?: 'bin');
+        $path = "assignment-submissions/{$assignment->id}/{$this->enrolledStudent->id}/{$reference}.{$extension}";
+        Storage::disk('public')->makeDirectory($path);
+
+        Str::createUuidsUsing(fn () => Uuid::fromString($reference));
+        try {
+            $this->actingAs($this->enrolledStudent)
+                ->post('/api/v1/assignments/'.$assignment->id.'/attachments', [
+                    'file' => $file,
+                ])
+                ->assertServerError();
+        } finally {
+            Str::createUuidsNormally();
+        }
+
+        $this->assertDatabaseCount('assignment_submission_uploads', 0);
     }
 
     public function test_uploads_require_eligible_assignment_and_submission_references(): void

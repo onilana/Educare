@@ -69,7 +69,8 @@ class AssignmentSubmissionController
                 ->where('user_id', $user->id)
                 ->firstOrFail();
 
-            if (! Storage::disk('local')->exists($upload->storage_path)) {
+            $diskName = $upload->disk ?: 'local';
+            if (! Storage::disk($diskName)->exists($upload->storage_path)) {
                 throw ValidationException::withMessages([
                     'attachment_path' => 'The uploaded file is no longer available.',
                 ]);

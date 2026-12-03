@@ -39,11 +39,12 @@ Route::prefix('v1')->group(function (): void {
 
     // Authentication (public)
     Route::prefix('auth')->group(function (): void {
-        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1,auth-login');
     });
 
     // Public Certificate Verification
-    Route::get('/certificates/verify/{code}', [CertificateController::class, 'verify']);
+    Route::get('/certificates/verify/{code}', [CertificateController::class, 'verify'])
+        ->middleware('throttle:30,1,certificate-verification');
 
     // Public WordPress Integration
     Route::prefix('integrations/wordpress')->group(function (): void {

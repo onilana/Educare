@@ -25,18 +25,24 @@ class AssignmentAttachmentController
             $extension = 'bin';
         }
 
-        $storagePath = $file->storeAs($directory, $reference.'.'.$extension, 'local');
+        $diskName = (string) config('lms.attachments_disk', 'local');
+        $storagePath = $file->storeAs($directory, $reference.'.'.$extension, $diskName);
+        if ($storagePath === false) {
+            throw new \RuntimeException('Failed to store assignment attachment.');
+        }
+
         $originalName = $this->safeOriginalName($file->getClientOriginalName());
 
         try {
             $upload = AssignmentSubmissionUpload::create([
                 'assignment_id' => $assignment->id,
                 'user_id' => $user->id,
+                'disk' => $diskName,
                 'storage_path' => $storagePath,
                 'original_name' => $originalName,
             ]);
         } catch (\Throwable $exception) {
-            Storage::disk('local')->delete($storagePath);
+            Storage::disk($diskName)->delete($storagePath);
             throw $exception;
         }
 
@@ -70,11 +76,14 @@ class AssignmentAttachmentController
             ->where('storage_path', $submission->attachment_path)
             ->first();
 
-        if (! $upload || ! Storage::disk('local')->exists($upload->storage_path)) {
+        $diskName = $upload?->disk ?: 'local';
+        $disk = Storage::disk($diskName);
+
+        if (! $upload || ! $disk->exists($upload->storage_path)) {
             abort(404);
         }
 
-        return Storage::disk('local')->download(
+        return $disk->download(
             $upload->storage_path,
             $upload->original_name,
             [

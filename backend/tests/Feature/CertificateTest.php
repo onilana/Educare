@@ -113,9 +113,10 @@ class CertificateTest extends TestCase
                 'student_name' => $this->student->name,
                 'course_title' => 'Algorithms & Complexity',
                 'course_code' => 'CS201',
-                'grade' => 'Distinction',
                 'is_revoked' => false,
-            ]);
+            ])
+            ->assertJsonMissingPath('grade')
+            ->assertJsonMissingPath('final_score');
     }
 
     public function test_public_verification_returns_404_for_unknown_code(): void
@@ -123,6 +124,19 @@ class CertificateTest extends TestCase
         $response = $this->getJson('/api/v1/certificates/verify/NON-EXISTENT-CODE');
         $response->assertStatus(404)
             ->assertJson(['valid' => false]);
+    }
+
+    public function test_certificate_verification_and_login_have_separate_throttle_buckets(): void
+    {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->getJson('/api/v1/certificates/verify/NON-EXISTENT-CODE')
+                ->assertNotFound();
+        }
+
+        $this->postJson('/api/v1/auth/login', [
+            'login' => 'unknown@example.test',
+            'password' => 'invalid-password',
+        ])->assertUnprocessable();
     }
 
     public function test_student_can_list_their_certificates(): void

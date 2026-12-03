@@ -205,9 +205,19 @@ docker compose -f docker-compose.prod.yml exec -T backend php artisan migrate --
 docker compose -f docker-compose.prod.yml exec -T backend php artisan db:seed --class=RoleAndPermissionSeeder --force
 ```
 
+When replacing the former `./backend:/var/www/html` storage bind mount, the `storage-migrate` service copies existing non-backup files from `backend/storage/app` into `backend_storage` without overwriting files already in the volume. It then sets the storage and log ownership for `www-data` before the backend or scheduler starts. Keep `backend_backups` as its separate volume. After deployment, verify that a database-referenced attachment outside `backups` still downloads with its original contents.
+
 ---
 
 ## 3. Pushing Code Updates to Live Clients
+
+### GitHub Actions SSH Deployment
+
+The workflow deploys the PHP-hosted application into versioned release directories and atomically switches stable symlinks after uploads and backend migrations finish. Configure `FRONTEND_DEPLOY_PATH` and `BACKEND_DEPLOY_PATH` as stable symlink paths before enabling this workflow; each must point to a complete active release. The active backend release must contain `.env` and `storage/`, which subsequent releases share. The web document root should point at the stable frontend symlink (and the backend public directory should be reached through the stable backend symlink). Release directories are stored beside those paths with a `.releases` suffix and are retained for rollback.
+
+Set the `SSH_KNOWN_HOSTS` GitHub secret to a trusted `known_hosts` entry for the deployment server (including `[host]:port` for a non-default SSH port). The workflow does not trust keys returned by `ssh-keyscan`.
+
+This workflow uses the server's `PHP_BIN` for migrations and cache generation; it does not activate the Docker Compose PHP-FPM or scheduler images. For Docker VPS deployments, use the Compose update procedure below instead.
 
 ### Without Docker (DirectAdmin / Shared)
 - **If only backend changed:**

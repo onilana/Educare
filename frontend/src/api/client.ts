@@ -1,6 +1,7 @@
 import { normalizeAnswerSnapshot } from '../types/exam';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const API_ORIGIN = /^https?:\/\//i.test(API_BASE_URL) ? new URL(API_BASE_URL).origin : '';
 
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
@@ -11,7 +12,7 @@ function getCookie(name: string): string | null {
 }
 
 export async function ensureCsrfCookie(): Promise<void> {
-  await fetch('/sanctum/csrf-cookie', {
+  await fetch(`${API_ORIGIN}/sanctum/csrf-cookie`, {
     method: 'GET',
     credentials: 'include',
     headers: { Accept: 'application/json' },

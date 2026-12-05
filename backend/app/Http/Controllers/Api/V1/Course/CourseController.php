@@ -10,9 +10,11 @@ use App\Models\Course;
 use App\Models\CourseInstructor;
 use App\Models\CourseSection;
 use App\Models\Lesson;
+use App\Models\Programme;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AttachmentResponseService;
+use App\Services\CourseAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -29,7 +31,7 @@ class CourseController
             ->withCount('enrolments');
 
         // Department isolation for HoD, Department Admins, and Faculty Instructors
-        if ($user && !$user->isInstitutionAdmin() && $user->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER])) {
+        if ($user && !$user->isInstitutionAdmin() && $user->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD])) {
             $assignedDeptId = $user->getAssignedDepartmentId();
             if ($assignedDeptId) {
                 $query->where(function ($q) use ($assignedDeptId, $user) {
@@ -38,6 +40,27 @@ class CourseController
                 });
             } else {
                 $query->whereHas('instructors', fn ($sub) => $sub->where('user_id', $user->id));
+            }
+        } elseif ($user && !$user->isInstitutionAdmin() && $user->hasRole(Role::STUDENT)) {
+            $studentProfile = $user->studentProfile()->with('programme.departments')->first();
+            $prog = $studentProfile?->programme;
+            if ($prog) {
+                $deptIds = collect([$prog->department_id])
+                    ->merge($prog->departments->pluck('id'))
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                $query->where(function ($q) use ($prog, $deptIds, $user) {
+                    $q->where('programme_id', $prog->id)
+                      ->orWhereHas('enrolments', fn ($sub) => $sub->where('user_id', $user->id));
+                    if ($deptIds->isNotEmpty()) {
+                        $q->orWhere(function ($sub) use ($deptIds) {
+                            $sub->whereIn('department_id', $deptIds)
+                                ->whereNull('programme_id');
+                        });
+                    }
+                });
             }
         } elseif ($request->filled('department_id')) {
             $query->where('department_id', $request->query('department_id'));
@@ -76,6 +99,26 @@ class CourseController
         $data = $request->validated();
         $user = $request->user();
         $data['created_by_id'] = $user?->id;
+
+        if ($user && !$user->isInstitutionAdmin() && $user->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD])) {
+            $assignedDeptId = $user->getAssignedDepartmentId();
+            if ($assignedDeptId) {
+                if (!empty($data['department_id']) && $data['department_id'] !== $assignedDeptId) {
+                    abort(403, 'You can only create courses under your assigned department.');
+                }
+                if (!empty($data['programme_id'])) {
+                    $progBelongs = Programme::where('id', $data['programme_id'])
+                        ->where(function ($q) use ($assignedDeptId) {
+                            $q->where('department_id', $assignedDeptId)
+                                ->orWhereHas('departments', fn ($dq) => $dq->where('id', $assignedDeptId));
+                        })->exists();
+                    if (!$progBelongs) {
+                        abort(403, 'You can only create courses under your assigned programme.');
+                    }
+                }
+                $data['department_id'] = $assignedDeptId;
+            }
+        }
 
         $course = Course::create($data);
 
@@ -146,6 +189,8 @@ class CourseController
             }
         }
 
+        CourseAccessService::syncCourseAccess($course);
+
         $course->load(['department', 'programme', 'instructors.user'])->loadCount('enrolments');
 
         return response()->json([
@@ -210,7 +255,33 @@ class CourseController
 
     public function update(CourseRequest $request, Course $course): JsonResponse
     {
-        $course->update($request->validated());
+        $data = $request->validated();
+        $user = $request->user();
+        if ($user && !$user->isInstitutionAdmin() && $user->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD])) {
+            $assignedDeptId = $user->getAssignedDepartmentId();
+            if ($assignedDeptId) {
+                if ($course->department_id !== $assignedDeptId) {
+                    abort(403, 'You can only update courses in your assigned department.');
+                }
+                if (!empty($data['department_id']) && $data['department_id'] !== $assignedDeptId) {
+                    abort(403, 'You cannot move a course to another department.');
+                }
+                if (!empty($data['programme_id'])) {
+                    $progBelongs = Programme::where('id', $data['programme_id'])
+                        ->where(function ($q) use ($assignedDeptId) {
+                            $q->where('department_id', $assignedDeptId)
+                                ->orWhereHas('departments', fn ($dq) => $dq->where('id', $assignedDeptId));
+                        })->exists();
+                    if (!$progBelongs) {
+                        abort(403, 'You can only assign courses to programmes in your own department.');
+                    }
+                }
+                $data['department_id'] = $assignedDeptId;
+            }
+        }
+
+        $course->update($data);
+        CourseAccessService::syncCourseAccess($course);
         $course->load(['department', 'programme', 'instructors.user'])->loadCount('enrolments');
 
         return response()->json([

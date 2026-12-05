@@ -146,7 +146,9 @@ class DashboardTest extends TestCase
                 'metrics' => [
                     'total_students',
                     'total_faculty',
+                    'total_hods',
                     'total_departments',
+                    'total_programmes',
                     'total_courses',
                     'total_enrollments',
                     'certificates_issued',

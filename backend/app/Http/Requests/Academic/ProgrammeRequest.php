@@ -10,11 +10,7 @@ class ProgrammeRequest extends FormRequest
     public function authorize(): bool
     {
         $user = $this->user();
-        if (!$user) return false;
-
-        return $user->hasPermission('academic.manage')
-            || $user->isSuperAdmin()
-            || $user->hasRole(['college_admin', 'dept_admin', 'hod']);
+        return $user?->isSuperAdmin() ?? false;
     }
 
     public function rules(): array

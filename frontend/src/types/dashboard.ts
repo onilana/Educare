@@ -240,7 +240,9 @@ export interface CollegeInfo {
 export interface AdminMetrics {
   total_students: number;
   total_faculty: number;
+  total_hods: number;
   total_departments: number;
+  total_programmes: number;
   total_courses: number;
   total_enrollments: number;
   certificates_issued: number;

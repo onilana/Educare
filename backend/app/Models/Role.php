@@ -20,6 +20,7 @@ class Role extends Model
     public const PRINCIPAL = 'principal';
     public const DEPT_ADMIN = 'dept_admin';
     public const HOD = 'hod';
+    public const ASST_HOD = 'asst_hod';
     public const TEACHER = 'teacher';
     public const STUDENT = 'student';
     public const NON_TEACHING_STAFF = 'non_teaching_staff';

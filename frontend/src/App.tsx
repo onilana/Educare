@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
   BookOpen,
+  ChevronDown,
   ClipboardList,
   GraduationCap,
   LayoutDashboard,
   LogOut,
   LogIn,
   Radio,
+  Settings,
   ShieldCheck,
   UserCheck,
   Users,
@@ -20,12 +22,15 @@ import {
   HardDrive,
   ShieldAlert,
   Menu,
+  Moon,
+  Sun,
   X
 } from 'lucide-react';
 import pkg from '../package.json';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginModal } from './components/LoginModal';
 import { ForcePasswordChangeModal } from './components/ForcePasswordChangeModal';
+import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { AcademicView } from './components/AcademicView';
 import { CoursesView } from './components/CoursesView';
 import { LessonPlayerView } from './components/LessonPlayerView';
@@ -57,7 +62,36 @@ function MainApp() {
   const [healthError, setHealthError] = useState('');
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isProfileSettingsOpen, setIsProfileSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('educare_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [userDirectorySection, setUserDirectorySection] = useState<'admins' | 'teachers' | 'students' | 'all'>('admins');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('educare_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -65,7 +99,7 @@ function MainApp() {
         setDashboardRoleMode('admin');
       } else if (user.roles.some((r) => r.name === 'hod' || r.name === 'dept_admin')) {
         setDashboardRoleMode('department');
-      } else if (user.roles.some((r) => r.name === 'teacher')) {
+      } else if (user.roles.some((r) => r.name === 'teacher' || r.name === 'asst_hod')) {
         setDashboardRoleMode('teacher');
       } else {
         setDashboardRoleMode('student');
@@ -91,7 +125,7 @@ function MainApp() {
   };
 
   const isSuperAdmin = hasRole('super_admin');
-  const isTeacher = hasRole('teacher');
+  const isTeacher = hasRole(['teacher', 'asst_hod']);
   const isAdmin = hasRole(['super_admin', 'college_admin', 'dept_admin', 'hod']);
   const isStudent = hasRole('student') && !isAdmin && !isTeacher;
 
@@ -104,6 +138,7 @@ function MainApp() {
   // Administration items visibility (Database & Backups strictly restricted to Super Admin, removed from Department/HOD, Teacher, and Student)
   const canViewAdminSection = !isTeacherPortal && !isStudentPortal && isAdmin;
   const canViewUserDirectory = canViewAdminSection;
+  const canViewFacultyStudentDirectory = isTeacherPortal && hasRole(['teacher', 'asst_hod']);
   const canViewAuditLogs = canViewAdminSection && (isSuperAdmin || hasRole('college_admin'));
   const canViewBackups = canViewAdminSection && isSuperAdmin && !isDeptAdminPortal;
 
@@ -114,7 +149,7 @@ function MainApp() {
   const canViewWordPress = isSuperAdmin && !isTeacherPortal && !isStudentPortal;
 
   useEffect(() => {
-    if (isTeacherPortal && ['academic', 'users', 'audit_logs', 'backups', 'certificates', 'wordpress'].includes(currentView)) {
+    if (isTeacherPortal && ['academic', 'audit_logs', 'backups', 'certificates', 'wordpress'].includes(currentView)) {
       setCurrentView('dashboard');
     } else if (isStudentPortal && ['academic', 'users', 'audit_logs', 'backups', 'wordpress'].includes(currentView)) {
       setCurrentView('dashboard');
@@ -261,6 +296,18 @@ function MainApp() {
           </>
         )}
 
+        {canViewFacultyStudentDirectory && (
+          <button
+            className={`nav-item ${currentView === 'users' && !learningCourseId ? 'active' : ''}`}
+            onClick={() => {
+              setCurrentView('users');
+              setLearningCourseId(null);
+            }}
+          >
+            <Users size={18} /> Enrolled Students
+          </button>
+        )}
+
         <button
           className={`nav-item ${currentView === 'attendance' && !learningCourseId ? 'active' : ''}`}
           onClick={() => {
@@ -404,16 +451,60 @@ function MainApp() {
             </div>
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
             {user ? (
-              <div className="user-pill">
-                <span className="avatar">{getInitials(user.name)}</span>
-                <div className="user-pill-text">
-                  <strong>{user.name}</strong>
-                  <span className="badge badge-role">{user.roles[0]?.label ?? 'User'}</span>
-                </div>
-                <button className="btn-icon-subtle" onClick={logout} title="Sign out">
-                  <LogOut size={16} />
+              <div className="user-menu-wrapper" ref={userMenuRef} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  className="user-pill user-pill-btn"
+                  onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                  aria-expanded={isUserMenuOpen}
+                  title="Account & Profile Settings"
+                >
+                  <span className="avatar">{getInitials(user.name)}</span>
+                  <div className="user-pill-text" style={{ textAlign: 'left' }}>
+                    <strong>{user.name}</strong>
+                    <span className="badge badge-role">{user.roles[0]?.label ?? 'User'}</span>
+                  </div>
+                  <ChevronDown size={15} style={{ color: '#64748b', marginLeft: '2px' }} />
                 </button>
+
+                {isUserMenuOpen && (
+                  <div className="user-dropdown">
+                    <div className="user-dropdown-header">
+                      <strong>{user.name}</strong>
+                      <small>{user.email}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="user-dropdown-item"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        setIsProfileSettingsOpen(true);
+                      }}
+                    >
+                      <Settings size={15} /> Profile &amp; Settings
+                    </button>
+                    <button
+                      type="button"
+                      className="user-dropdown-item danger"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        logout();
+                      }}
+                    >
+                      <LogOut size={15} /> Sign Out
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <button className="btn btn-primary" onClick={() => setIsLoginOpen(true)}>
@@ -432,7 +523,9 @@ function MainApp() {
         ) : (
           <>
             {currentView === 'academic' && <AcademicView />}
-            {currentView === 'users' && <UserDirectoryView initialSection={userDirectorySection} />}
+            {currentView === 'users' && (
+              <UserDirectoryView initialSection={isTeacherPortal ? 'students' : userDirectorySection} />
+            )}
             {currentView === 'audit_logs' && <AuditLogsView currentUser={user} />}
             {currentView === 'backups' && <BackupManagementView currentUser={user} />}
             {currentView === 'courses' && (
@@ -460,7 +553,7 @@ function MainApp() {
             )}
             {currentView === 'dashboard' && (
               <>
-                {user && !isStudent && (
+                {isSuperAdmin && (
                   <div
                     className="dashboard-portal-switcher"
                     style={{
@@ -560,8 +653,9 @@ function MainApp() {
                   />
                 )}
 
-                {/* System & Architecture Status Panel (Staff & Verification) */}
-                <section className="panel" style={{ marginTop: '36px' }}>
+                {/* System & Architecture Status Panel (Institutional Admins only) */}
+                {(isSuperAdmin || (hasRole('college_admin') && isInstitutionalAdminPortal)) && (
+                  <section className="panel" style={{ marginTop: '36px' }}>
                   <div className="panel-heading">
                     <div>
                       <h3>System & API Infrastructure</h3>
@@ -587,7 +681,8 @@ function MainApp() {
                       </div>
                     ))}
                   </div>
-                </section>
+                  </section>
+                )}
               </>
             )}
       </>
@@ -598,6 +693,10 @@ function MainApp() {
 
       <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
       <ForcePasswordChangeModal />
+      <ProfileSettingsModal
+        isOpen={isProfileSettingsOpen}
+        onClose={() => setIsProfileSettingsOpen(false)}
+      />
     </div>
   );
 }

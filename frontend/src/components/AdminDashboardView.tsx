@@ -9,6 +9,7 @@ import {
   CheckCircle,
   Database,
   Globe,
+  GraduationCap,
   GripVertical,
   HardDrive,
   Layers,
@@ -18,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  UserCheck,
   Users
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
@@ -206,6 +208,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div
               className="stat-card"
               style={{ cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease' }}
+              onClick={() => onNavigateTo('users', { section: 'admins' })}
+              title="Click to view Heads of Department and Assistant HoDs"
+            >
+              <div className="stat-icon" style={{ background: 'rgba(14, 165, 233, 0.1)', color: '#0ea5e9' }}>
+                <UserCheck size={22} />
+              </div>
+              <div className="stat-info">
+                <span className="stat-label">HoD &amp; Asst. HoD</span>
+                <strong className="stat-value">{metrics.total_hods ?? 0}</strong>
+                <small style={{ color: '#0ea5e9', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                  Department Heads &rarr;
+                </small>
+              </div>
+            </div>
+
+            <div
+              className="stat-card"
+              style={{ cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease' }}
               onClick={() => onNavigateTo('academic')}
               title="Click to manage academic departments and degree programmes"
             >
@@ -217,6 +237,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <strong className="stat-value">{metrics.total_departments}</strong>
                 <small style={{ color: '#14b8a6', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                   Academic Setup &rarr;
+                </small>
+              </div>
+            </div>
+
+            <div
+              className="stat-card"
+              style={{ cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease' }}
+              onClick={() => onNavigateTo('academic')}
+              title="Click to manage degree programmes"
+            >
+              <div className="stat-icon" style={{ background: 'rgba(236, 72, 153, 0.1)', color: '#ec4899' }}>
+                <GraduationCap size={22} />
+              </div>
+              <div className="stat-info">
+                <span className="stat-label">Programmes</span>
+                <strong className="stat-value">{metrics.total_programmes}</strong>
+                <small style={{ color: '#ec4899', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                  Degree Programmes &rarr;
                 </small>
               </div>
             </div>

@@ -12,9 +12,21 @@ class ProgrammeController
 {
     public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $isSuperAdmin = $user?->isSuperAdmin() ?? false;
+        $assignedProgrammeIds = $isSuperAdmin ? [] : ($user?->getAssignedProgrammeIds() ?? []);
+
         $query = Programme::query()
-            ->with('department')
+            ->with([
+                'department' => fn ($departmentQuery) => $isSuperAdmin
+                    ? $departmentQuery
+                    : $departmentQuery->whereIn('id', $user?->getAssignedDepartmentIds() ?? []),
+            ])
             ->withCount(['batches', 'students', 'departments']);
+
+        if (!$isSuperAdmin) {
+            $query->whereIn('id', $assignedProgrammeIds);
+        }
 
         if ($request->filled('level')) {
             $query->where('level', strtolower($request->query('level')));
@@ -46,9 +58,19 @@ class ProgrammeController
         ], 201);
     }
 
-    public function show(Programme $programme): JsonResponse
+    public function show(Request $request, Programme $programme): JsonResponse
     {
-        $programme->load(['department', 'batches'])
+        $user = $request->user();
+        if (!$user?->isSuperAdmin() && !\in_array($programme->id, $user?->getAssignedProgrammeIds() ?? [], true)) {
+            abort(403, 'Access denied. You can only view your assigned programmes.');
+        }
+
+        $isSuperAdmin = $user?->isSuperAdmin() ?? false;
+        $assignedDepartmentIds = $isSuperAdmin ? [] : ($user?->getAssignedDepartmentIds() ?? []);
+        $programme->load([
+            'department' => fn ($query) => $isSuperAdmin ? $query : $query->whereIn('id', $assignedDepartmentIds),
+            'batches',
+        ])
             ->loadCount(['batches', 'students']);
 
         return response()->json([

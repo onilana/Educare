@@ -48,11 +48,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentUser, cours
   const [error, setError] = useState<string | null>(null);
 
   const isStaff = currentUser?.roles?.some(r =>
-    ['teacher', 'dept_admin', 'college_admin', 'super_admin'].includes(r.name)
+    ['teacher', 'hod', 'dept_admin', 'college_admin', 'super_admin'].includes(r.name)
   );
 
   const isAdmin = currentUser?.roles?.some(r =>
-    ['dept_admin', 'college_admin', 'super_admin'].includes(r.name)
+    ['hod', 'dept_admin', 'college_admin', 'super_admin'].includes(r.name)
   );
 
   useEffect(() => {

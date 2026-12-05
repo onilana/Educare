@@ -62,6 +62,16 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   if (!isOpen) return null;
 
   const profile = student?.student_profile;
+  const teacherProfile = student?.teacher_profile;
+  const isFacultyOrHod = !profile && !!teacherProfile;
+  const coursesList = isFacultyOrHod
+    ? ((student as any)?.taught_courses || [])
+    : ((student as any)?.enrolled_courses || []);
+  const coursesCount = isFacultyOrHod
+    ? (student?.taught_courses_count ?? coursesList.length)
+    : (student?.enrolled_courses_count ?? coursesList.length);
+  const departmentName = profile?.department_name || teacherProfile?.department_name || 'N/A';
+  const departmentCode = profile?.department_code || teacherProfile?.department_code || 'N/A';
 
   return (
     <div
@@ -100,7 +110,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="badge badge-primary" style={{ textTransform: 'uppercase', fontSize: '11px' }}>
-                Official Student Record
+                {isFacultyOrHod ? 'Official Faculty / HoD Record' : 'Official Student Record'}
               </span>
               {student && (
                 <span className={`badge ${student.status === 'active' ? 'badge-success' : 'badge-neutral'}`} style={{ textTransform: 'capitalize' }}>
@@ -112,7 +122,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               {student ? student.name : 'Loading Profile...'}
             </h2>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-              Institutional Student Dossier &amp; Certification Profile
+              {isFacultyOrHod ? 'Institutional Faculty Dossier & Department Assignment' : 'Institutional Student Dossier & Certification Profile'}
             </p>
           </div>
           <button
@@ -174,19 +184,30 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <div style={{ flex: 1, minWidth: '220px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '15px', fontWeight: 700 }}>
-                    {profile?.student_id_number || 'ID Not Assigned'}
+                    {isFacultyOrHod ? (teacherProfile?.employee_id_number || 'ID Not Assigned') : (profile?.student_id_number || 'ID Not Assigned')}
                   </span>
                   {profile?.current_semester && (
                     <span className="badge" style={{ background: '#38bdf8', color: '#0f172a', fontWeight: 600 }}>
                       Semester {profile.current_semester}
                     </span>
                   )}
+                  {isFacultyOrHod && teacherProfile?.designation && (
+                    <span className="badge" style={{ background: '#38bdf8', color: '#0f172a', fontWeight: 600 }}>
+                      {teacherProfile.designation}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: '13px', opacity: 0.9, marginTop: '4px' }}>
-                  <strong>{profile?.programme_name || 'General Programme'}</strong> · {profile?.department_name || 'Academic Division'}
+                  {isFacultyOrHod ? (
+                    <><strong>{teacherProfile?.designation || 'Faculty Member'}</strong> · {departmentName !== 'N/A' ? departmentName : 'Academic Division'}</>
+                  ) : (
+                    <><strong>{profile?.programme_name || 'General Programme'}</strong> · {departmentName !== 'N/A' ? departmentName : 'Academic Division'}</>
+                  )}
                 </div>
                 <div style={{ fontSize: '12px', opacity: 0.75, marginTop: '2px' }}>
-                  Cohort: {profile?.batch_name || 'Unassigned Batch'}
+                  {isFacultyOrHod
+                    ? `Qualification: ${teacherProfile?.qualification || 'Not Provided'}`
+                    : `Cohort: ${profile?.batch_name || 'Unassigned Batch'}`}
                 </div>
               </div>
             </div>
@@ -268,50 +289,70 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
                 <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
                   <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Department</span>
-                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{profile?.department_name || 'N/A'}</strong>
-                  <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Code: {profile?.department_code || 'N/A'}</small>
+                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{departmentName}</strong>
+                  <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Code: {departmentCode}</small>
                 </div>
 
-                <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Degree Programme</span>
-                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{profile?.programme_name || 'N/A'}</strong>
-                  <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Code: {profile?.programme_code || 'N/A'}</small>
-                </div>
+                {isFacultyOrHod ? (
+                  <>
+                    <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Designation</span>
+                      <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{teacherProfile?.designation || 'Faculty Member'}</strong>
+                    </div>
+
+                    <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Qualification</span>
+                      <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{teacherProfile?.qualification || 'Not Provided'}</strong>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Degree Programme</span>
+                      <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{profile?.programme_name || 'N/A'}</strong>
+                      <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Code: {profile?.programme_code || 'N/A'}</small>
+                    </div>
+
+                    <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Current Semester</span>
+                      <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>Semester {profile?.current_semester ?? 'N/A'}</strong>
+                    </div>
+
+                    <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Batch / Cohort</span>
+                      <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{profile?.batch_name || 'General Batch'}</strong>
+                    </div>
+                  </>
+                )}
 
                 <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Current Semester</span>
-                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>Semester {profile?.current_semester ?? 'N/A'}</strong>
-                </div>
-
-                <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Batch / Cohort</span>
-                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>{profile?.batch_name || 'General Batch'}</strong>
-                </div>
-
-                <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Enrolled Courses</span>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                    {isFacultyOrHod ? 'Assigned Courses' : 'Enrolled Courses'}
+                  </span>
                   <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px', color: '#0f766e' }}>
-                    {student.enrolled_courses_count ?? (student as any).enrolled_courses?.length ?? 0} Active Courses
+                    {coursesCount} Active Courses
                   </strong>
                 </div>
 
-                <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Admission Date</span>
-                  <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>
-                    {profile?.admission_date ? new Date(profile.admission_date).toLocaleDateString() : 'Active Registration'}
-                  </strong>
-                </div>
+                {!isFacultyOrHod && (
+                  <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--border)' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Admission Date</span>
+                    <strong style={{ display: 'block', fontSize: '14px', marginTop: '2px' }}>
+                      {profile?.admission_date ? new Date(profile.admission_date).toLocaleDateString() : 'Active Registration'}
+                    </strong>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Enrolled Courses List */}
-            {((student as any).enrolled_courses && (student as any).enrolled_courses.length > 0) && (
+            {/* Enrolled / Assigned Courses List */}
+            {coursesList.length > 0 && (
               <div>
                 <h4 style={{ margin: '0 0 10px', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)' }}>
-                  3. Enrolled Courses &amp; Curricula
+                  {isFacultyOrHod ? '3. Assigned Courses & Curricula' : '3. Enrolled Courses & Curricula'}
                 </h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {(student as any).enrolled_courses.map((course: any) => (
+                  {coursesList.map((course: any) => (
                     <div
                       key={course.id}
                       style={{
@@ -330,10 +371,10 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                           <strong>{course.title}</strong>
                         </div>
                         <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-                          {course.credits} Credits · Department: {course.department?.name || 'Academic Division'}
+                          {course.credits} Credits · Department: {course.department_name || course.department?.name || 'Academic Division'}
                         </small>
                       </div>
-                      <span className="badge badge-success">Enrolled</span>
+                      <span className="badge badge-success">{isFacultyOrHod ? 'Assigned' : 'Enrolled'}</span>
                     </div>
                   ))}
                 </div>

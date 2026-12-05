@@ -33,14 +33,16 @@ class UserResource extends JsonResource
             }),
             'student_profile' => $this->whenLoaded('studentProfile', function () {
                 if (!$this->studentProfile) return null;
+                $prog = $this->studentProfile->programme;
+                $dept = $prog?->department ?? $prog?->departments?->first();
                 return [
                     'id' => $this->studentProfile->id,
                     'programme_id' => $this->studentProfile->programme_id,
-                    'programme_name' => $this->studentProfile->programme?->name,
-                    'programme_code' => $this->studentProfile->programme?->code,
-                    'department_id' => $this->studentProfile->programme?->department_id,
-                    'department_name' => $this->studentProfile->programme?->department?->name,
-                    'department_code' => $this->studentProfile->programme?->department?->code,
+                    'programme_name' => $prog?->name,
+                    'programme_code' => $prog?->code,
+                    'department_id' => $dept?->id,
+                    'department_name' => $dept?->name,
+                    'department_code' => $dept?->code,
                     'batch_id' => $this->studentProfile->batch_id,
                     'batch_name' => $this->studentProfile->batch?->name,
                     'student_id_number' => $this->studentProfile->student_id_number,
@@ -56,8 +58,26 @@ class UserResource extends JsonResource
                     'admission_date' => $this->studentProfile->admission_date ? (is_string($this->studentProfile->admission_date) ? substr($this->studentProfile->admission_date, 0, 10) : $this->studentProfile->admission_date->toDateString()) : null,
                 ];
             }),
-            'enrolled_courses_count' => $this->enrolled_courses_count ?? 0,
-            'taught_courses_count' => $this->taught_courses_count ?? 0,
+            'enrolled_courses_count' => $this->enrolled_courses_count ?? ($this->relationLoaded('enrolledCourses') ? $this->enrolledCourses->count() : 0),
+            'taught_courses_count' => $this->taught_courses_count ?? ($this->relationLoaded('taughtCourses') ? $this->taughtCourses->count() : 0),
+            'enrolled_courses' => $this->whenLoaded('enrolledCourses', fn () => $this->enrolledCourses->map(fn ($c) => [
+                'id' => $c->id,
+                'code' => $c->code,
+                'title' => $c->title,
+                'credits' => $c->credits,
+                'status' => $c->status,
+                'department_name' => $c->department?->name,
+                'department_code' => $c->department?->code,
+            ])),
+            'taught_courses' => $this->whenLoaded('taughtCourses', fn () => $this->taughtCourses->map(fn ($c) => [
+                'id' => $c->id,
+                'code' => $c->code,
+                'title' => $c->title,
+                'credits' => $c->credits,
+                'status' => $c->status,
+                'department_name' => $c->department?->name,
+                'department_code' => $c->department?->code,
+            ])),
             'permissions' => $this->whenLoaded('roles', function () {
                 if ($this->isSuperAdmin()) {
                     return ['*'];

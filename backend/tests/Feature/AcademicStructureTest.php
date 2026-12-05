@@ -42,27 +42,181 @@ class AcademicStructureTest extends TestCase
         $this->studentToken = $this->student->createToken('student-token')->plainTextToken;
     }
 
-    public function test_authenticated_user_can_list_departments(): void
+    public function test_unassigned_user_cannot_list_unassigned_departments(): void
     {
         $response = $this->withHeader('Authorization', 'Bearer '.$this->studentToken)
             ->getJson('/api/v1/academic/departments');
 
         $response->assertStatus(200)
-            ->assertJsonStructure([
-                'departments' => [
-                    '*' => [
-                        'id',
-                        'name',
-                        'code',
-                        'status',
-                        'programmes_count',
-                        'teachers_count',
-                    ],
-                ],
+            ->assertExactJson(['departments' => []]);
+    }
+
+    public function test_super_admin_can_list_all_departments(): void
+    {
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->adminToken)
+            ->getJson('/api/v1/academic/departments');
+
+        $response->assertStatus(200);
+        $this->assertCount(Department::count(), $response->json('departments'));
+    }
+
+    public function test_hod_lists_only_assigned_departments_and_programmes(): void
+    {
+        $hod = User::create([
+            'name' => 'Assigned HOD',
+            'email' => 'assigned.hod@educare.edu',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+        ]);
+        $hod->roles()->attach(Role::where('name', Role::HOD)->value('id'));
+
+        $firstDepartment = Department::create([
+            'name' => 'Assigned Department One',
+            'code' => 'ASG1',
+            'status' => 'active',
+            'head_of_department_id' => $hod->id,
+        ]);
+        $secondDepartment = Department::create([
+            'name' => 'Assigned Department Two',
+            'code' => 'ASG2',
+            'status' => 'active',
+            'head_of_department_id' => $hod->id,
+        ]);
+        $firstProgramme = Programme::create([
+            'department_id' => $firstDepartment->id,
+            'level' => 'ug',
+            'name' => 'Assigned Programme One',
+            'code' => 'ASG-P1',
+            'duration_years' => 3,
+            'total_semesters' => 6,
+            'status' => 'active',
+        ]);
+        $secondProgramme = Programme::create([
+            'department_id' => $secondDepartment->id,
+            'level' => 'pg',
+            'name' => 'Assigned Programme Two',
+            'code' => 'ASG-P2',
+            'duration_years' => 2,
+            'total_semesters' => 4,
+            'status' => 'active',
+        ]);
+        $token = $hod->createToken('hod-token')->plainTextToken;
+
+        $departments = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/v1/academic/departments')
+            ->assertStatus(200)
+            ->json('departments');
+        $programmes = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/v1/academic/programmes')
+            ->assertStatus(200)
+            ->json('programmes');
+
+        $this->assertEqualsCanonicalizing(
+            [$firstDepartment->id, $secondDepartment->id],
+            array_column($departments, 'id')
+        );
+        $this->assertEqualsCanonicalizing(
+            [$firstProgramme->id, $secondProgramme->id],
+            array_column($programmes, 'id')
+        );
+    }
+
+    public function test_hod_with_multiple_assignments_can_create_only_an_assigned_department(): void
+    {
+        $hod = User::create([
+            'name' => 'Department Creator',
+            'email' => 'creator@educare.edu',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+        ]);
+        $hod->roles()->attach(Role::where('name', Role::HOD)->value('id'));
+
+        $assignedDepartment = Department::create([
+            'name' => 'Creator Department One',
+            'code' => 'CR1',
+            'status' => 'active',
+            'head_of_department_id' => $hod->id,
+        ]);
+        $programme = Programme::create([
+            'department_id' => $assignedDepartment->id,
+            'level' => 'ug',
+            'name' => 'Creator Programme One',
+            'code' => 'CR-P1',
+            'duration_years' => 3,
+            'total_semesters' => 6,
+            'status' => 'active',
+        ]);
+        Programme::create([
+            'department_id' => $assignedDepartment->id,
+            'level' => 'pg',
+            'name' => 'Creator Programme Two',
+            'code' => 'CR-P2',
+            'duration_years' => 2,
+            'total_semesters' => 4,
+            'status' => 'active',
+        ]);
+        $token = $hod->createToken('hod-token')->plainTextToken;
+
+        $response = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/v1/academic/departments', [
+                'name' => 'New Assigned Department',
+                'code' => 'NEW-ASG',
+                'programme_id' => $programme->id,
+                'head_of_department_id' => $this->admin->id,
             ]);
 
-        $this->assertCount(Department::count(), $response->json('departments'));
-        $this->assertGreaterThanOrEqual(14, count($response->json('departments')));
+        $response->assertStatus(201)
+            ->assertJsonPath('department.head_of_department.id', $hod->id);
+        $this->assertDatabaseHas('departments', [
+            'code' => 'NEW-ASG',
+            'head_of_department_id' => $hod->id,
+        ]);
+    }
+
+    public function test_hod_with_one_assignment_cannot_create_a_department(): void
+    {
+        $hod = User::create([
+            'name' => 'Single Department HOD',
+            'email' => 'single-hod@educare.edu',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+        ]);
+        $hod->roles()->attach(Role::where('name', Role::HOD)->value('id'));
+        Department::create([
+            'name' => 'Only Assigned Department',
+            'code' => 'ONLY1',
+            'status' => 'active',
+            'head_of_department_id' => $hod->id,
+        ]);
+        $token = $hod->createToken('hod-token')->plainTextToken;
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/v1/academic/departments', [
+                'name' => 'Not Allowed Department',
+                'code' => 'NOT-ALLOWED',
+            ])
+            ->assertStatus(403);
+    }
+
+    public function test_non_super_admin_cannot_create_a_programme(): void
+    {
+        $hod = User::create([
+            'name' => 'Programme Restricted HOD',
+            'email' => 'programme-hod@educare.edu',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+        ]);
+        $hod->roles()->attach(Role::where('name', Role::HOD)->value('id'));
+        $token = $hod->createToken('hod-token')->plainTextToken;
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/v1/academic/programmes', [
+                'name' => 'Restricted Programme',
+                'code' => 'RESTRICTED',
+                'duration_years' => 3,
+                'total_semesters' => 6,
+            ])
+            ->assertStatus(403);
     }
 
     public function test_admin_can_create_department(): void

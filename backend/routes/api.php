@@ -72,9 +72,14 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/dashboard/admin', [DashboardController::class, 'admin']);
 
         // Administration, Users & RBAC
-        Route::middleware('role:super_admin,college_admin,dept_admin')->group(function (): void {
+        Route::middleware('role:super_admin,college_admin,dept_admin,hod,teacher,asst_hod')->group(function (): void {
+            Route::get('/users', [UserController::class, 'index']);
+            Route::get('/users/{user}', [UserController::class, 'show']);
+        });
+
+        Route::middleware('role:super_admin,college_admin,dept_admin,hod')->group(function (): void {
             Route::get('/roles', [RoleController::class, 'index']);
-            Route::apiResource('users', UserController::class);
+            Route::apiResource('users', UserController::class)->except(['index', 'show']);
             Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword']);
             Route::post('/users/bulk-enroll', [UserController::class, 'bulkEnroll']);
             Route::post('/students/import', [UserController::class, 'importStudents']);

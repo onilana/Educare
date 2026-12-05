@@ -28,7 +28,8 @@ interface CoursesViewProps {
 
 export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLearning }) => {
   const { user, hasPermission, hasRole } = useAuth();
-  const canCreateCourse = hasPermission('courses.create') || hasRole('teacher') || hasRole('super_admin');
+  const isInstitutionAdmin = hasRole(['super_admin', 'college_admin']);
+  const canCreateCourse = hasPermission('courses.create') || hasRole(['teacher', 'asst_hod', 'hod', 'super_admin']);
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -183,7 +184,14 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
       setCurrentSession(activeSess);
 
       if (deptRes.departments.length > 0 && !newDeptId) {
-        setNewDeptId(deptRes.departments[0].id);
+        const assignedDept = deptRes.departments[0];
+        setNewDeptId(assignedDept.id);
+        if (!isInstitutionAdmin) {
+          const assignedProgId = assignedDept.programme_id || progRes.programmes[0]?.id || '';
+          if (assignedProgId && !newProgId) {
+            setNewProgId(assignedProgId);
+          }
+        }
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -194,6 +202,12 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
     } finally {
       setLoading(false);
     }
+  };
+
+  const getDepartmentsForProgramme = (progId: string): Department[] => {
+    if (!progId) return departments;
+    const prog = programmes.find((p) => p.id === progId);
+    return departments.filter((d) => d.programme_id === progId || d.id === prog?.department_id);
   };
 
   useEffect(() => {
@@ -597,19 +611,38 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
             <form onSubmit={handleCreateCourse} className="modal-form">
               <div className="course-form-grid course-form-grid-two">
                 <div className="form-group">
-                  <label>Department</label>
-                  <select value={newDeptId} onChange={(e) => setNewDeptId(e.target.value)} required>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                  <label>Programme</label>
+                  <select
+                    value={newProgId}
+                    disabled={!isInstitutionAdmin}
+                    onChange={(e) => {
+                      const pId = e.target.value;
+                      setNewProgId(pId);
+                      const matching = getDepartmentsForProgramme(pId);
+                      setNewDeptId(matching.length > 0 ? matching[0].id : '');
+                    }}
+                  >
+                    <option value="">General / All Programmes</option>
+                    {programmes.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
                     ))}
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Programme (Optional)</label>
-                  <select value={newProgId} onChange={(e) => setNewProgId(e.target.value)}>
-                    <option value="">General Department Course</option>
-                    {programmes.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
+                  <label>Department</label>
+                  <select
+                    value={newDeptId}
+                    disabled={!isInstitutionAdmin}
+                    onChange={(e) => setNewDeptId(e.target.value)}
+                    required
+                  >
+                    <option value="">
+                      {newProgId && getDepartmentsForProgramme(newProgId).length === 0
+                        ? 'No departments under selected programme'
+                        : 'Select Department...'}
+                    </option>
+                    {getDepartmentsForProgramme(newProgId).map((d) => (
+                      <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                     ))}
                   </select>
                 </div>
@@ -785,19 +818,38 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
             <form onSubmit={handleUpdateCourse} className="modal-form">
               <div className="course-form-grid course-form-grid-two">
                 <div className="form-group">
-                  <label>Department</label>
-                  <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)}>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                  <label>Programme</label>
+                  <select
+                    value={editProgId}
+                    disabled={!isInstitutionAdmin}
+                    onChange={(e) => {
+                      const pId = e.target.value;
+                      setEditProgId(pId);
+                      const matching = getDepartmentsForProgramme(pId);
+                      setEditDeptId(matching.length > 0 ? matching[0].id : '');
+                    }}
+                  >
+                    <option value="">General / All Programmes</option>
+                    {programmes.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
                     ))}
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Programme (Optional)</label>
-                  <select value={editProgId} onChange={(e) => setEditProgId(e.target.value)}>
-                    <option value="">General Department Course</option>
-                    {programmes.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
+                  <label>Department</label>
+                  <select
+                    value={editDeptId}
+                    disabled={!isInstitutionAdmin}
+                    onChange={(e) => setEditDeptId(e.target.value)}
+                    required
+                  >
+                    <option value="">
+                      {editProgId && getDepartmentsForProgramme(editProgId).length === 0
+                        ? 'No departments under selected programme'
+                        : 'Select Department...'}
+                    </option>
+                    {getDepartmentsForProgramme(editProgId).map((d) => (
+                      <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                     ))}
                   </select>
                 </div>

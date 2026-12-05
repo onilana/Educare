@@ -32,6 +32,10 @@ interface UserDirectoryViewProps {
 export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSection }) => {
   const { user: authUser, hasRole } = useAuth();
   const isSuperAdmin = hasRole('super_admin');
+  const isInstitutionAdmin = isSuperAdmin || hasRole('college_admin');
+  const isFacultyViewer = hasRole(['teacher', 'asst_hod'])
+    && !hasRole(['super_admin', 'college_admin', 'dept_admin', 'hod']);
+  const canManageDirectory = !isFacultyViewer;
 
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -46,7 +50,13 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeSection, setActiveSection] = useState<'admins' | 'teachers' | 'students' | 'all'>(initialSection || 'admins');
+  const [activeSection, setActiveSection] = useState<'admins' | 'teachers' | 'students' | 'all'>(
+    isFacultyViewer
+      ? 'students'
+      : !isSuperAdmin && (!initialSection || initialSection === 'admins')
+      ? 'teachers'
+      : (initialSection || 'admins')
+  );
   const [adminSubRole, setAdminSubRole] = useState<'all' | 'super_admin' | 'college_admin' | 'hod'>('all');
   const [semesterFilter, setSemesterFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -61,10 +71,15 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
 
   useEffect(() => {
-    if (initialSection) {
-      setActiveSection(initialSection);
+    if (isFacultyViewer) {
+      setActiveSection('students');
+      return;
     }
-  }, [initialSection]);
+
+    if (initialSection) {
+      setActiveSection(!isSuperAdmin && initialSection === 'admins' ? 'teachers' : initialSection);
+    }
+  }, [initialSection, isFacultyViewer, isSuperAdmin]);
 
   // Modals
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -125,7 +140,7 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
           queryParams.set('role', adminSubRole);
         }
       } else if (activeSection === 'teachers') {
-        queryParams.set('role', 'teacher');
+        queryParams.set('role', 'teacher,asst_hod');
       } else if (activeSection === 'students') {
         queryParams.set('role', 'student');
       }
@@ -191,6 +206,12 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
     return programmes;
   };
 
+  const getDepartmentsForProgramme = (progId: string): Department[] => {
+    if (!progId) return departments;
+    const prog = programmes.find((p) => p.id === progId);
+    return departments.filter((d) => d.programme_id === progId || d.id === prog?.department_id);
+  };
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchUsers();
@@ -238,10 +259,16 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
     setEditEmail(u.email);
     setEditStatus(u.status);
     setEditRole(u.roles[0]?.name || 'student');
-    setEditDeptId(u.teacher_profile?.department_id || u.student_profile?.department_id || '');
+    const teacherDeptId = u.teacher_profile?.department_id || '';
+    const teacherDept = departments.find((d) => d.id === teacherDeptId);
+    const inferredProgId = u.student_profile?.programme_id
+      || teacherDept?.programme_id
+      || programmes.find((p) => p.department_id === teacherDeptId)?.id
+      || '';
+    setEditDeptId(teacherDeptId || u.student_profile?.department_id || '');
     setEditEmpId(u.teacher_profile?.employee_id_number || '');
     setEditDesignation(u.teacher_profile?.designation || 'Faculty Member');
-    setEditProgId(u.student_profile?.programme_id || '');
+    setEditProgId(inferredProgId);
     setEditBatchId(u.student_profile?.batch_id || '');
     setEditStudentId(u.student_profile?.student_id_number || '');
     setEditSemester(u.student_profile?.current_semester || 1);
@@ -425,10 +452,24 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
               <span>Bulk Enroll</span>
             </button>
           )}
-          <button className="btn btn-primary" onClick={() => setIsCreateOpen(true)}>
-            <UserPlus size={16} />
-            <span>New User</span>
-          </button>
+          {canManageDirectory && (
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                if (!isInstitutionAdmin && departments.length > 0) {
+                  const assignedDept = departments[0];
+                  setCreateDeptId(assignedDept.id);
+                  const matching = getProgrammesForDepartment(assignedDept.id);
+                  const assignedProgId = assignedDept.programme_id || matching[0]?.id || programmes[0]?.id || '';
+                  setCreateProgId(assignedProgId);
+                }
+                setIsCreateOpen(true);
+              }}
+            >
+              <UserPlus size={16} />
+              <span>New User</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -443,26 +484,30 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
 
       {/* Primary Section Switcher */}
       <div className="tabs-bar" style={{ marginBottom: '1rem' }}>
-        <button
-          className={`tab-btn ${activeSection === 'admins' ? 'active' : ''}`}
-          onClick={() => {
-            setActiveSection('admins');
-            setSemesterFilter('');
-          }}
-        >
-          <Shield size={16} />
-          <span>Leadership &amp; Admins (Super Admin, School Admin, HoD)</span>
-        </button>
-        <button
-          className={`tab-btn ${activeSection === 'teachers' ? 'active' : ''}`}
-          onClick={() => {
-            setActiveSection('teachers');
-            setSemesterFilter('');
-          }}
-        >
-          <UserCheck size={16} />
-          <span>Teachers &amp; Faculty</span>
-        </button>
+        {isSuperAdmin && (
+          <button
+            className={`tab-btn ${activeSection === 'admins' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveSection('admins');
+              setSemesterFilter('');
+            }}
+          >
+            <Shield size={16} />
+            <span>Leadership &amp; Admins (Super Admin, School Admin, HoD)</span>
+          </button>
+        )}
+        {!isFacultyViewer && (
+          <button
+            className={`tab-btn ${activeSection === 'teachers' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveSection('teachers');
+              setSemesterFilter('');
+            }}
+          >
+            <UserCheck size={16} />
+            <span>Teachers &amp; Faculty</span>
+          </button>
+        )}
         <button
           className={`tab-btn ${activeSection === 'students' ? 'active' : ''}`}
           onClick={() => setActiveSection('students')}
@@ -470,16 +515,18 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
           <GraduationCap size={16} />
           <span>Enrolled Students</span>
         </button>
-        <button
-          className={`tab-btn ${activeSection === 'all' ? 'active' : ''}`}
-          onClick={() => {
-            setActiveSection('all');
-            setSemesterFilter('');
-          }}
-        >
-          <Users size={16} />
-          <span>All Campus Directory</span>
-        </button>
+        {!isFacultyViewer && (
+          <button
+            className={`tab-btn ${activeSection === 'all' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveSection('all');
+              setSemesterFilter('');
+            }}
+          >
+            <Users size={16} />
+            <span>All Campus Directory</span>
+          </button>
+        )}
       </div>
 
       {/* Directory Toolbar with Contextual Filters */}
@@ -752,25 +799,29 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                             <GraduationCap size={13} /> Dossier
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          title="Edit Profile"
-                          onClick={() => openEditModal(u)}
-                        >
-                          <Edit2 size={13} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          title="Reset Password"
-                          onClick={() => {
-                            setResettingUser(u);
-                            setNewPassword('');
-                          }}
-                        >
-                          <KeyRound size={13} />
-                        </button>
+                        {canManageDirectory && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              title="Edit Profile"
+                              onClick={() => openEditModal(u)}
+                            >
+                              <Edit2 size={13} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              title="Reset Password"
+                              onClick={() => {
+                                setResettingUser(u);
+                                setNewPassword('');
+                              }}
+                            >
+                              <KeyRound size={13} />
+                            </button>
+                          </>
+                        )}
                         {isSuperAdmin && u.id !== authUser?.id && (
                           <button
                             type="button"
@@ -852,15 +903,20 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                     const newRole = e.target.value;
                     setCreateRole(newRole);
                     if (newRole === 'hod') setCreateDesignation('Head of Department');
+                    else if (newRole === 'asst_hod') setCreateDesignation('Assistant HoD');
                   }}>
                     <option value="student">Student</option>
                     <option value="teacher">Teacher / Faculty</option>
-                    <option value="hod">Head of Department (HoD)</option>
-                    <option value="dept_admin">Department Administrator</option>
-                    <option value="principal">Principal</option>
-                    <option value="college_admin">College Administrator</option>
-                    <option value="non_teaching_staff">Non-teaching Staff</option>
-                    <option value="super_admin">Super Administrator</option>
+                    <option value="asst_hod">Assistant HoD (Asst. HoD)</option>
+                    {isInstitutionAdmin && (
+                      <>
+                        <option value="hod">Head of Department (HoD)</option>
+                        <option value="principal">Principal</option>
+                        <option value="college_admin">College Administrator</option>
+                        <option value="non_teaching_staff">Non-teaching Staff</option>
+                      </>
+                    )}
+                    {isSuperAdmin && <option value="super_admin">Super Administrator</option>}
                   </select>
                 </div>
                 <div className="form-group">
@@ -879,37 +935,39 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                   <h4 style={{ fontSize: '14px', marginBottom: '10px' }}>Student Academic &amp; Programme Details</h4>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
                     <div className="form-group">
-                      <label>Department</label>
+                      <label>Degree Programme</label>
                       <select
-                        value={createDeptId}
+                        value={createProgId}
+                        disabled={!isInstitutionAdmin}
                         onChange={(e) => {
-                          const dId = e.target.value;
-                          setCreateDeptId(dId);
-                          // Auto select first programme of this department (or parent department)
-                          const matching = getProgrammesForDepartment(dId);
-                          if (matching.length > 0) setCreateProgId(matching[0].id);
+                          const pId = e.target.value;
+                          setCreateProgId(pId);
+                          const matching = getDepartmentsForProgramme(pId);
+                          setCreateDeptId(matching.length > 0 ? matching[0].id : '');
                         }}
                       >
-                        <option value="">Select Department...</option>
-                        {departments.map((d) => (
-                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                        <option value="">Select Programme...</option>
+                        {programmes.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{(p.level || 'ug').toUpperCase()}] {p.code}: {p.name}
+                          </option>
                         ))}
                       </select>
                     </div>
                     <div className="form-group">
-                      <label>Degree Programme</label>
+                      <label>Department</label>
                       <select
-                        value={createProgId}
-                        onChange={(e) => {
-                          const pId = e.target.value;
-                          setCreateProgId(pId);
-                          const prog = programmes.find((p) => p.id === pId);
-                          if (prog?.department_id && !createDeptId) setCreateDeptId(prog.department_id);
-                        }}
+                        value={createDeptId}
+                        disabled={!isInstitutionAdmin}
+                        onChange={(e) => setCreateDeptId(e.target.value)}
                       >
-                        <option value="">Select Programme...</option>
-                        {getProgrammesForDepartment(createDeptId).map((p) => (
-                          <option key={p.id} value={p.id}>{p.code}: {p.name}</option>
+                        <option value="">
+                          {createProgId && getDepartmentsForProgramme(createProgId).length === 0
+                            ? 'No departments under selected programme'
+                            : 'Select Department...'}
+                        </option>
+                        {getDepartmentsForProgramme(createProgId).map((d) => (
+                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                         ))}
                       </select>
                     </div>
@@ -934,31 +992,66 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                       />
                     </div>
                   </div>
+                  <div className="form-group" style={{ marginTop: '10px' }}>
+                    <label>Batch / Cohort</label>
+                    <select value={createBatchId} onChange={(e) => setCreateBatchId(e.target.value)}>
+                      <option value="">
+                        {(() => {
+                          const prog = programmes.find((p) => p.id === createProgId);
+                          const yr = new Date().getFullYear();
+                          const dur = prog?.duration_years || 3;
+                          return prog
+                            ? `Auto-generate (${yr}-${yr + dur})`
+                            : 'Auto-generate from Programme Duration';
+                        })()}
+                      </option>
+                      {batches
+                        .filter((b) => !createProgId || b.programme_id === createProgId)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                        ))}
+                    </select>
+                  </div>
                   <small style={{ color: '#64748b', fontSize: '12px', marginTop: '4px', display: 'block' }}>
                     Student will be automatically enrolled into all courses and curriculum of the assigned programme.
                   </small>
                 </div>
               )}
 
-              {(createRole === 'teacher' || createRole === 'hod' || createRole === 'dept_admin') && (
+              {(createRole === 'teacher' || createRole === 'asst_hod' || createRole === 'hod' || createRole === 'dept_admin') && (
                 <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', marginTop: '6px' }}>
                   <h4 style={{ fontSize: '14px', marginBottom: '10px' }}>Faculty / HoD Department Details</h4>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
                     <div className="form-group">
-                      <label>Assigned Department</label>
-                      <select value={createDeptId} onChange={(e) => setCreateDeptId(e.target.value)}>
-                        <option value="">Select Department...</option>
-                        {departments.map((d) => (
-                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                      <label>Degree Programme</label>
+                      <select
+                        value={createProgId}
+                        disabled={!isInstitutionAdmin}
+                        onChange={(e) => {
+                          const pId = e.target.value;
+                          setCreateProgId(pId);
+                          const matching = getDepartmentsForProgramme(pId);
+                          setCreateDeptId(matching.length > 0 ? matching[0].id : '');
+                        }}
+                      >
+                        <option value="">Select Programme...</option>
+                        {programmes.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{(p.level || 'ug').toUpperCase()}] {p.code}: {p.name}
+                          </option>
                         ))}
                       </select>
                     </div>
                     <div className="form-group">
-                      <label>Degree Programme (Optional)</label>
-                      <select value={createProgId} onChange={(e) => setCreateProgId(e.target.value)}>
-                        <option value="">All Department Programmes...</option>
-                        {(createDeptId ? programmes.filter((p) => p.department_id === createDeptId) : programmes).map((p) => (
-                          <option key={p.id} value={p.id}>{p.code}: {p.name}</option>
+                      <label>Assigned Department</label>
+                      <select value={createDeptId} disabled={!isInstitutionAdmin} onChange={(e) => setCreateDeptId(e.target.value)}>
+                        <option value="">
+                          {createProgId && getDepartmentsForProgramme(createProgId).length === 0
+                            ? 'No departments under selected programme'
+                            : 'Select Department...'}
+                        </option>
+                        {getDepartmentsForProgramme(createProgId).map((d) => (
+                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                         ))}
                       </select>
                     </div>
@@ -1043,15 +1136,20 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                     const newRole = e.target.value;
                     setEditRole(newRole);
                     if (newRole === 'hod' && !editDesignation) setEditDesignation('Head of Department');
+                    else if (newRole === 'asst_hod' && !editDesignation) setEditDesignation('Assistant HoD');
                   }}>
                     <option value="student">Student</option>
                     <option value="teacher">Teacher / Faculty</option>
-                    <option value="hod">Head of Department (HoD)</option>
-                    <option value="dept_admin">Department Administrator</option>
-                    <option value="principal">Principal</option>
-                    <option value="college_admin">College Administrator</option>
-                    <option value="non_teaching_staff">Non-teaching Staff</option>
-                    <option value="super_admin">Super Administrator</option>
+                    <option value="asst_hod">Assistant HoD (Asst. HoD)</option>
+                    {isInstitutionAdmin && (
+                      <>
+                        <option value="hod">Head of Department (HoD)</option>
+                        <option value="principal">Principal</option>
+                        <option value="college_admin">College Administrator</option>
+                        <option value="non_teaching_staff">Non-teaching Staff</option>
+                      </>
+                    )}
+                    {isSuperAdmin && <option value="super_admin">Super Administrator</option>}
                   </select>
                 </div>
                 <div className="form-group">
@@ -1072,16 +1170,12 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                       <label>Parent Programme (Level → Programme)</label>
                       <select
                         value={editProgId}
+                        disabled={!isInstitutionAdmin}
                         onChange={(e) => {
                           const pId = e.target.value;
                           setEditProgId(pId);
-                          const prog = programmes.find((p) => p.id === pId);
-                          const matchingDept = departments.find((d) => d.programme_id === pId);
-                          if (matchingDept) {
-                            setEditDeptId(matchingDept.id);
-                          } else if (prog?.department_id && !editDeptId) {
-                            setEditDeptId(prog.department_id);
-                          }
+                          const matching = getDepartmentsForProgramme(pId);
+                          setEditDeptId(matching.length > 0 ? matching[0].id : '');
                         }}
                       >
                         <option value="">Select Programme...</option>
@@ -1096,13 +1190,15 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                       <label>Department</label>
                       <select
                         value={editDeptId}
+                        disabled={!isInstitutionAdmin}
                         onChange={(e) => setEditDeptId(e.target.value)}
                       >
-                        <option value="">Select Department...</option>
-                        {(editProgId && departments.some((d) => d.programme_id === editProgId)
-                          ? departments.filter((d) => d.programme_id === editProgId)
-                          : departments
-                        ).map((d) => (
+                        <option value="">
+                          {editProgId && getDepartmentsForProgramme(editProgId).length === 0
+                            ? 'No departments under selected programme'
+                            : 'Select Department...'}
+                        </option>
+                        {getDepartmentsForProgramme(editProgId).map((d) => (
                           <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                         ))}
                       </select>
@@ -1128,31 +1224,66 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
                       />
                     </div>
                   </div>
+                  <div className="form-group" style={{ marginTop: '10px' }}>
+                    <label>Batch / Cohort</label>
+                    <select value={editBatchId} onChange={(e) => setEditBatchId(e.target.value)}>
+                      <option value="">
+                        {(() => {
+                          const prog = programmes.find((p) => p.id === editProgId);
+                          const yr = new Date().getFullYear();
+                          const dur = prog?.duration_years || 3;
+                          return prog
+                            ? `Auto-generate (${yr}-${yr + dur})`
+                            : 'Auto-generate from Programme Duration';
+                        })()}
+                      </option>
+                      {batches
+                        .filter((b) => !editProgId || b.programme_id === editProgId)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                        ))}
+                    </select>
+                  </div>
                   <small style={{ color: '#64748b', fontSize: '12px', marginTop: '4px', display: 'block' }}>
                     Changing Programme/Department automatically shifts student course enrolments to the new curriculum.
                   </small>
                 </div>
               )}
 
-              {(editRole === 'teacher' || editRole === 'hod' || editRole === 'dept_admin') && (
+              {(editRole === 'teacher' || editRole === 'asst_hod' || editRole === 'hod' || editRole === 'dept_admin') && (
                 <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', marginTop: '6px' }}>
                   <h4 style={{ fontSize: '14px', marginBottom: '10px' }}>Faculty / HoD Department Details</h4>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
                     <div className="form-group">
-                      <label>Assigned Department</label>
-                      <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)}>
-                        <option value="">Select Department...</option>
-                        {departments.map((d) => (
-                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                      <label>Degree Programme</label>
+                      <select
+                        value={editProgId}
+                        disabled={!isInstitutionAdmin}
+                        onChange={(e) => {
+                          const pId = e.target.value;
+                          setEditProgId(pId);
+                          const matching = getDepartmentsForProgramme(pId);
+                          setEditDeptId(matching.length > 0 ? matching[0].id : '');
+                        }}
+                      >
+                        <option value="">Select Programme...</option>
+                        {programmes.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{(p.level || 'ug').toUpperCase()}] {p.code}: {p.name}
+                          </option>
                         ))}
                       </select>
                     </div>
                     <div className="form-group">
-                      <label>Degree Programme (Optional)</label>
-                      <select value={editProgId} onChange={(e) => setEditProgId(e.target.value)}>
-                        <option value="">All Department Programmes...</option>
-                        {(editDeptId ? programmes.filter((p) => p.department_id === editDeptId) : programmes).map((p) => (
-                          <option key={p.id} value={p.id}>{p.code}: {p.name}</option>
+                      <label>Assigned Department</label>
+                      <select value={editDeptId} disabled={!isInstitutionAdmin} onChange={(e) => setEditDeptId(e.target.value)}>
+                        <option value="">
+                          {editProgId && getDepartmentsForProgramme(editProgId).length === 0
+                            ? 'No departments under selected programme'
+                            : 'Select Department...'}
+                        </option>
+                        {getDepartmentsForProgramme(editProgId).map((d) => (
+                          <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
                         ))}
                       </select>
                     </div>
@@ -1407,7 +1538,7 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
           setSelectedStudentUser(null);
         }}
         initialData={selectedStudentUser}
-        onEdit={(student) => openEditModal(student)}
+        onEdit={canManageDirectory ? (student) => openEditModal(student) : undefined}
       />
     </div>
   );

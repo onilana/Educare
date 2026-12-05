@@ -1,11 +1,27 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
 
 :root {
+  --bg-app: #f5f7fb;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --border: #e2e8f0;
+  --text-primary: #172033;
+  --text-muted: #64748b;
   font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  color: #172033;
-  background: #f5f7fb;
+  color: var(--text-primary);
+  background: var(--bg-app);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+:root[data-theme="dark"] {
+  --bg-app: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #1e293b;
+  --border: #283548;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+  color-scheme: dark;
 }
 
 * {
@@ -162,7 +178,10 @@ body {
 .main {
   width: min(1160px, 100%);
   margin: 0 auto;
-  padding: 35px 42px;
+  padding: 35px 42px 24px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .topbar {
@@ -197,6 +216,26 @@ body {
   gap: 12px;
 }
 
+.theme-toggle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  background: var(--surface-subtle);
+  transform: translateY(-1px);
+}
+
 .user-pill {
   display: flex;
   align-items: center;
@@ -206,6 +245,76 @@ body {
   border-radius: 40px;
   padding: 4px 12px 4px 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.user-pill-btn {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.user-pill-btn:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.user-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 220px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  padding: 6px;
+  z-index: 200;
+}
+
+.user-dropdown-header {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 4px;
+}
+
+.user-dropdown-header strong {
+  display: block;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.user-dropdown-header small {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+  word-break: break-all;
+}
+
+.user-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: left;
+}
+
+.user-dropdown-item:hover {
+  background: #f1f5f9;
+}
+
+.user-dropdown-item.danger {
+  color: #dc2626;
+}
+
+.user-dropdown-item.danger:hover {
+  background: #fef2f2;
 }
 
 .avatar {
@@ -503,7 +612,8 @@ body {
   text-align: center;
   color: #9aa4b5;
   font-size: 11px;
-  margin-top: 28px;
+  margin-top: auto;
+  padding-top: 28px;
 }
 
 /* Buttons */
@@ -6269,7 +6379,7 @@ body {
 }
 
 .sidebar .nav-item {
-  color: rgba(226, 232, 240, 0.84);
+  color: rgba(11, 11, 69, 0.84);
   border-radius: 10px;
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
@@ -6366,4 +6476,122 @@ button[class*="btn-"] {
   box-shadow: var(--ec-shadow-md);
   border: 1px solid var(--ec-border);
   border-radius: 12px;
+}
+
+
+/* Dark Theme Overrides across all portals, panels, tables, and modals */
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] .app-shell {
+  background: var(--bg-app);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .sidebar {
+  background: #090f1d;
+  border-right: 1px solid #1e293b;
+}
+
+:root[data-theme="dark"] .topbar h1,
+:root[data-theme="dark"] .view-header h2,
+:root[data-theme="dark"] .panel-heading h3,
+:root[data-theme="dark"] .stat-value {
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .eyebrow,
+:root[data-theme="dark"] .view-header p,
+:root[data-theme="dark"] .panel-heading p,
+:root[data-theme="dark"] .stat-label {
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .stat-card,
+:root[data-theme="dark"] .course-card,
+:root[data-theme="dark"] .modal-card,
+:root[data-theme="dark"] .modal-content,
+:root[data-theme="dark"] .user-pill,
+:root[data-theme="dark"] .user-dropdown {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .health-item,
+:root[data-theme="dark"] .arch-card,
+:root[data-theme="dark"] .dashboard-portal-switcher,
+:root[data-theme="dark"] .toggle-group {
+  background: var(--surface-subtle) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .user-dropdown-header {
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme="dark"] .user-dropdown-header strong {
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .user-dropdown-header small {
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] .user-dropdown-item {
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .user-dropdown-item:hover {
+  background: var(--surface-subtle);
+}
+
+:root[data-theme="dark"] .user-dropdown-item.danger {
+  color: #f87171;
+}
+
+:root[data-theme="dark"] .user-dropdown-item.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+:root[data-theme="dark"] .btn-secondary,
+:root[data-theme="dark"] .toggle-btn {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .btn-secondary:hover,
+:root[data-theme="dark"] .toggle-btn:hover {
+  background: #273449;
+}
+
+:root[data-theme="dark"] .toggle-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] table,
+:root[data-theme="dark"] th,
+:root[data-theme="dark"] td {
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] thead th {
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
 }

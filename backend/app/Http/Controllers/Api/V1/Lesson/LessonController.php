@@ -8,6 +8,7 @@ use App\Models\CourseSection;
 use App\Models\Lesson;
 use App\Models\Role;
 use App\Services\AttachmentResponseService;
+use App\Services\CourseAccessService;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,6 +93,9 @@ class LessonController
         $data['course_id'] = $section->course_id;
 
         $lesson = Lesson::create($data);
+        if ($lesson->status === 'published' && $lesson->course) {
+            CourseAccessService::syncCourseAccess($lesson->course);
+        }
 
         return response()->json([
             'message' => 'Lesson created successfully.',
@@ -115,6 +119,9 @@ class LessonController
     public function update(LessonRequest $request, Lesson $lesson): JsonResponse
     {
         $lesson->update($request->validated());
+        if ($lesson->status === 'published' && $lesson->course) {
+            CourseAccessService::syncCourseAccess($lesson->course);
+        }
         $lesson->load([
             'course',
             'section',

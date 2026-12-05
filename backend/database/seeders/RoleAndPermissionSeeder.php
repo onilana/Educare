@@ -35,6 +35,10 @@ class RoleAndPermissionSeeder extends Seeder
                 'label' => 'Head of Department',
                 'description' => 'Department academic oversight, curriculum approval, and teacher allocation',
             ],
+            Role::ASST_HOD => [
+                'label' => 'Assistant HoD',
+                'description' => 'Assistant Head of Department with faculty and instructional permissions',
+            ],
             Role::TEACHER => [
                 'label' => 'Teacher',
                 'description' => 'Course instructor: creates lessons, assignments, exams, and grades submissions',
@@ -160,6 +164,9 @@ class RoleAndPermissionSeeder extends Seeder
         ]);
         $roles[Role::HOD]->permissions()->sync(
             collect($hodPerms)->map(fn ($p) => $permissionModels[$p]->id)
+        );
+        $roles[Role::ASST_HOD]->permissions()->sync(
+            collect($teacherPerms)->map(fn ($p) => $permissionModels[$p]->id)
         );
 
         // Support Staff & Non-teaching Staff permissions (explicitly granted only)

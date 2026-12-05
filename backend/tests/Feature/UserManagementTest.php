@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Department;
+use App\Models\Programme;
 use App\Models\Role;
+use App\Models\StudentProfile;
+use App\Models\TeacherProfile;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,6 +83,128 @@ class UserManagementTest extends TestCase
         $response->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.email', 'jean.grey@educare-test.edu');
+    }
+
+    public function test_teacher_can_view_only_enrolled_students_in_assigned_department(): void
+    {
+        $programme = Programme::create([
+            'department_id' => $this->dept->id,
+            'level' => 'ug',
+            'name' => 'Computer Science',
+            'code' => 'CS-BSC',
+            'duration_years' => 3,
+            'total_semesters' => 6,
+            'status' => 'active',
+        ]);
+        StudentProfile::create([
+            'user_id' => $this->student->id,
+            'programme_id' => $programme->id,
+            'student_id_number' => 'STU-CS-001',
+            'current_semester' => 1,
+            'status' => 'enrolled',
+        ]);
+        TeacherProfile::create([
+            'user_id' => $this->teacher->id,
+            'department_id' => $this->dept->id,
+            'employee_id_number' => 'FAC-CS-001',
+            'designation' => 'Lecturer',
+            'status' => 'active',
+        ]);
+
+        $otherDepartment = Department::create([
+            'name' => 'Department of Biology',
+            'code' => 'BIO',
+            'status' => 'active',
+        ]);
+        $otherProgramme = Programme::create([
+            'department_id' => $otherDepartment->id,
+            'level' => 'ug',
+            'name' => 'Biology',
+            'code' => 'BIO-BSC',
+            'duration_years' => 3,
+            'total_semesters' => 6,
+            'status' => 'active',
+        ]);
+        $otherStudent = User::create([
+            'name' => 'Outside Student',
+            'email' => 'outside.student@educare-test.edu',
+            'password' => Hash::make('Password@123'),
+            'status' => 'active',
+        ]);
+        $otherStudent->roles()->sync([Role::where('name', Role::STUDENT)->value('id')]);
+        StudentProfile::create([
+            'user_id' => $otherStudent->id,
+            'programme_id' => $otherProgramme->id,
+            'student_id_number' => 'STU-BIO-001',
+            'current_semester' => 1,
+            'status' => 'enrolled',
+        ]);
+
+        $response = $this->actingAs($this->teacher, 'sanctum')
+            ->getJson('/api/v1/users?role=student&department_id='.$this->dept->id);
+
+        $response->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.email', 'jean.grey@educare-test.edu');
+
+        $this->actingAs($this->teacher, 'sanctum')
+            ->getJson('/api/v1/users/'.$this->student->id)
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $this->student->id);
+    }
+
+    public function test_hod_can_filter_students_in_any_assigned_department(): void
+    {
+        $hod = User::create([
+            'name' => 'Department Head',
+            'email' => 'hod@educare-test.edu',
+            'password' => Hash::make('Password@123'),
+            'status' => 'active',
+        ]);
+        $hod->roles()->sync([Role::where('name', Role::HOD)->value('id')]);
+
+        $secondDepartment = Department::create([
+            'name' => 'Department of Biology',
+            'code' => 'BIO',
+            'status' => 'active',
+            'head_of_department_id' => $hod->id,
+        ]);
+        TeacherProfile::create([
+            'user_id' => $hod->id,
+            'department_id' => $this->dept->id,
+            'employee_id_number' => 'FAC-HOD-001',
+            'designation' => 'Head of Department',
+            'status' => 'active',
+        ]);
+        $programme = Programme::create([
+            'department_id' => $secondDepartment->id,
+            'level' => 'ug',
+            'name' => 'Biology',
+            'code' => 'BIO-BSC',
+            'duration_years' => 3,
+            'total_semesters' => 6,
+            'status' => 'active',
+        ]);
+        $student = User::create([
+            'name' => 'Biology Student',
+            'email' => 'biology.student@educare-test.edu',
+            'password' => Hash::make('Password@123'),
+            'status' => 'active',
+        ]);
+        $student->roles()->sync([Role::where('name', Role::STUDENT)->value('id')]);
+        StudentProfile::create([
+            'user_id' => $student->id,
+            'programme_id' => $programme->id,
+            'student_id_number' => 'STU-BIO-001',
+            'current_semester' => 1,
+            'status' => 'enrolled',
+        ]);
+
+        $this->actingAs($hod, 'sanctum')
+            ->getJson('/api/v1/users?role=student&department_id='.$secondDepartment->id)
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.email', 'biology.student@educare-test.edu');
     }
 
     public function test_admin_can_create_student_and_teacher(): void

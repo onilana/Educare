@@ -124,11 +124,59 @@ class User extends Authenticatable
 
     public function getAssignedDepartmentId(): ?string
     {
-        if ($this->teacherProfile && $this->teacherProfile->department_id) {
-            return $this->teacherProfile->department_id;
+        return $this->getAssignedDepartmentIds()[0] ?? null;
+    }
+
+    public function getAssignedDepartmentIds(): array
+    {
+        $departmentIds = [];
+
+        if ($this->teacherProfile?->department_id) {
+            $departmentIds[] = $this->teacherProfile->department_id;
         }
 
-        return Department::where('head_of_department_id', $this->id)->value('id');
+        if ($this->studentProfile?->programme_id) {
+            $studentDepartmentId = Programme::whereKey($this->studentProfile->programme_id)->value('department_id');
+            if ($studentDepartmentId) {
+                $departmentIds[] = $studentDepartmentId;
+            }
+        }
+
+        $departmentIds = array_merge(
+            $departmentIds,
+            Department::where('head_of_department_id', $this->id)->pluck('id')->all()
+        );
+
+        $departmentIds = array_values(array_unique(array_filter($departmentIds)));
+        if ($departmentIds !== []) {
+            $subDepartmentIds = Department::whereIn('parent_id', $departmentIds)->pluck('id')->all();
+            $departmentIds = array_values(array_unique(array_merge($departmentIds, $subDepartmentIds)));
+        }
+
+        return $departmentIds;
+    }
+
+    public function getAssignedProgrammeIds(): array
+    {
+        $departmentIds = $this->getAssignedDepartmentIds();
+        $departmentalStaff = $this->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD])
+            || $this->teacherProfile()->exists();
+
+        if ($this->studentProfile?->programme_id && !$departmentalStaff) {
+            return [$this->studentProfile->programme_id];
+        }
+
+        if ($departmentIds === []) {
+            return [];
+        }
+
+        return Programme::query()
+            ->where(function ($query) use ($departmentIds): void {
+                $query->whereIn('department_id', $departmentIds)
+                    ->orWhereHas('departments', fn ($departmentQuery) => $departmentQuery->whereIn('departments.id', $departmentIds));
+            })
+            ->pluck('id')
+            ->all();
     }
 
     public function hasRole(string|array $roles): bool

@@ -18,20 +18,24 @@ import { useAuth } from '../context/AuthContext';
 
 export const AcademicView: React.FC = () => {
   const { hasPermission, hasRole } = useAuth();
+  const isSuperAdmin = hasRole('super_admin');
   const canManage =
     hasPermission('academic.manage') ||
-    hasRole('super_admin') ||
+    isSuperAdmin ||
     hasRole('college_admin') ||
     hasRole('dept_admin') ||
     hasRole('hod');
 
-  const [activeTab, setActiveTab] = useState<'departments' | 'programmes' | 'sessions' | 'batches'>('programmes');
+  const [activeTab, setActiveTab] = useState<'departments' | 'programmes' | 'sessions' | 'batches'>(
+    isSuperAdmin ? 'programmes' : 'sessions'
+  );
   const [levelFilter, setLevelFilter] = useState<'all' | 'pg' | 'ug' | 'diploma' | 'certificate'>('all');
   const [deptFilterType, setDeptFilterType] = useState<'all' | 'parent' | 'sub'>('all');
   const [departments, setDepartments] = useState<Department[]>([]);
   const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const canViewDepartments = isSuperAdmin || departments.length > 1 || programmes.length > 1;
 
   const LEVEL_LABELS: Record<string, string> = {
     pg: 'PG',
@@ -124,6 +128,14 @@ export const AcademicView: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (isSuperAdmin) return;
+
+    if (activeTab === 'programmes' || (activeTab === 'departments' && !canViewDepartments)) {
+      setActiveTab(canViewDepartments ? 'departments' : 'sessions');
+    }
+  }, [activeTab, canViewDepartments, isSuperAdmin]);
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -343,13 +355,13 @@ export const AcademicView: React.FC = () => {
             <RefreshCw size={15} className={loading ? 'spin' : ''} />
             <span>Refresh</span>
           </button>
-          {canManage && activeTab === 'departments' && (
+          {canManage && canViewDepartments && activeTab === 'departments' && (
             <button className="btn btn-primary" onClick={() => setIsDeptModalOpen(true)}>
               <Plus size={16} />
               <span>New Department</span>
             </button>
           )}
-          {canManage && activeTab === 'programmes' && (
+          {canManage && isSuperAdmin && activeTab === 'programmes' && (
             <button className="btn btn-primary" onClick={() => setIsProgModalOpen(true)}>
               <Plus size={16} />
               <span>New Programme</span>
@@ -361,20 +373,24 @@ export const AcademicView: React.FC = () => {
       {error && <div className="alert alert-error">{error}</div>}
 
       <div className="tabs-bar">
-        <button
-          className={`tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
-          onClick={() => setActiveTab('departments')}
-        >
-          <Building2 size={16} />
-          <span>Departments ({departments.length})</span>
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'programmes' ? 'active' : ''}`}
-          onClick={() => setActiveTab('programmes')}
-        >
-          <FolderGit2 size={16} />
-          <span>Programmes ({programmes.length})</span>
-        </button>
+        {canViewDepartments && (
+          <button
+            className={`tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('departments')}
+          >
+            <Building2 size={16} />
+            <span>Departments ({departments.length})</span>
+          </button>
+        )}
+        {isSuperAdmin && (
+          <button
+            className={`tab-btn ${activeTab === 'programmes' ? 'active' : ''}`}
+            onClick={() => setActiveTab('programmes')}
+          >
+            <FolderGit2 size={16} />
+            <span>Programmes ({programmes.length})</span>
+          </button>
+        )}
         <button
           className={`tab-btn ${activeTab === 'sessions' ? 'active' : ''}`}
           onClick={() => setActiveTab('sessions')}
@@ -393,7 +409,7 @@ export const AcademicView: React.FC = () => {
 
       <div className="tab-content">
         {/* Departments Tab */}
-        {activeTab === 'departments' && (
+        {activeTab === 'departments' && canViewDepartments && (
           <div>
             {/* Level & Department Hierarchy Filter Toolbar */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
@@ -435,7 +451,7 @@ export const AcademicView: React.FC = () => {
                 </div>
               </div>
 
-              {canManage && (
+              {canManage && canViewDepartments && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -527,7 +543,7 @@ export const AcademicView: React.FC = () => {
         )}
 
         {/* Programmes Tab */}
-        {activeTab === 'programmes' && (
+        {activeTab === 'programmes' && isSuperAdmin && (
           <div>
             <div className="view-toggle" style={{ marginBottom: '14px' }}>
               {(['all', 'pg', 'ug', 'diploma', 'certificate'] as const).map((lvl) => (

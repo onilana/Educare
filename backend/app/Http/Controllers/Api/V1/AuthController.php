@@ -53,6 +53,14 @@ class AuthController
 
         $user->forceFill(['last_login_at' => now()])->save();
 
+        $user->load([
+            'roles.permissions',
+            'teacherProfile.department',
+            'studentProfile.programme.department',
+            'studentProfile.programme.departments',
+            'studentProfile.batch',
+        ]);
+
         return response()->json(array_filter([
             'token' => $token,
             'token_type' => $token ? 'Bearer' : null,
@@ -63,7 +71,13 @@ class AuthController
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load(['roles.permissions']);
+        $user = $request->user()->load([
+            'roles.permissions',
+            'teacherProfile.department',
+            'studentProfile.programme.department',
+            'studentProfile.programme.departments',
+            'studentProfile.batch',
+        ]);
 
         return response()->json([
             'user' => new UserResource($user),
@@ -113,7 +127,13 @@ class AuthController
     {
         $user = $request->user();
         $user->update($request->validated());
-        $user->load(['roles.permissions']);
+        $user->load([
+            'roles.permissions',
+            'teacherProfile.department',
+            'studentProfile.programme.department',
+            'studentProfile.programme.departments',
+            'studentProfile.batch',
+        ]);
 
         return response()->json([
             'message' => 'Profile updated successfully.',

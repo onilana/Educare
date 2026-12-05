@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
+use App\Models\AttendanceRecord;
 use App\Models\AttendanceSession;
 use App\Models\AuditLog;
 use App\Models\Certificate;
@@ -46,25 +47,29 @@ class DashboardController
         }
 
         // 1. Profile information
-        $profile = StudentProfile::with(['programme.department', 'batch.academicSession'])
+        $profile = StudentProfile::with(['programme.department', 'programme.departments', 'batch.academicSession'])
             ->where('user_id', $targetUser->id)
             ->first();
+
+        $prog = $profile?->programme;
+        $dept = $prog?->department ?? $prog?->departments?->first();
+        $isAdminPreview = ! $profile && $targetUser->isSuperAdmin();
 
         $studentData = [
             'user_id' => $targetUser->id,
             'name' => $targetUser->name,
             'email' => $targetUser->email,
             'phone' => $profile?->phone ?? $targetUser->phone ?? '',
-            'student_id' => $profile?->student_id_number ?? 'STU-2026-0042',
-            'student_id_number' => $profile?->student_id_number ?? 'STU-2026-0042',
-            'programme_id' => $profile?->programme?->code ?? $profile?->programme_id ?? 'BTECH-CSE',
-            'batch_id' => $profile?->batch?->code ?? $profile?->batch_id ?? 'CSE-2026',
-            'admission_date' => $profile?->admission_date ? (is_string($profile->admission_date) ? substr($profile->admission_date, 0, 10) : $profile->admission_date->toDateString()) : '2026-08-01',
-            'current_semester' => $profile?->current_semester ?? 1,
-            'status' => $profile?->status ?? 'active',
-            'department' => $profile?->programme?->department?->name ?? 'Department of Computer Science & Engineering',
-            'programme' => $profile?->programme?->name ?? 'Bachelor of Technology in Computer Science',
-            'batch' => $profile?->batch?->name ?? 'B.Tech CSE — Class of 2030',
+            'student_id' => $profile?->student_id_number ?? '',
+            'student_id_number' => $profile?->student_id_number ?? '',
+            'programme_id' => $prog?->code ?? $profile?->programme_id ?? '',
+            'batch_id' => $profile?->batch?->code ?? $profile?->batch_id ?? '',
+            'admission_date' => $profile?->admission_date ? (is_string($profile->admission_date) ? substr($profile->admission_date, 0, 10) : $profile->admission_date->toDateString()) : '',
+            'current_semester' => $profile?->current_semester,
+            'status' => $profile?->status ?? $targetUser->status ?? 'active',
+            'department' => $dept?->name ?? ($isAdminPreview ? 'System-Wide (Super Admin)' : 'Unassigned'),
+            'programme' => $prog?->name ?? ($isAdminPreview ? 'Not Assigned (Admin Preview)' : 'Unassigned'),
+            'batch' => $profile?->batch?->name ?? ($isAdminPreview ? 'N/A' : 'General Batch'),
             'academic_session' => $profile?->batch?->academicSession?->name ?? '2026-2027',
             'date_of_birth' => $profile?->date_of_birth ? (is_string($profile->date_of_birth) ? substr($profile->date_of_birth, 0, 10) : $profile->date_of_birth->toDateString()) : '',
             'gender' => $profile?->gender ?? '',
@@ -79,10 +84,10 @@ class DashboardController
             ->with(['department', 'lessons' => fn ($q) => $q->where('status', 'published')->orderBy('order_index')])
             ->get();
 
-        if ($enrolledCourses->isEmpty()) {
+        if ($enrolledCourses->isEmpty() && $profile && $profile->programme_id) {
             $enrolledCourses = Course::where('status', 'published')
+                ->where('programme_id', $profile->programme_id)
                 ->with(['department', 'lessons' => fn ($q) => $q->where('status', 'published')->orderBy('order_index')])
-                ->take(3)
                 ->get();
         }
 
@@ -240,6 +245,17 @@ class DashboardController
             ];
         }
 
+        // 6. Student Attendance Rate
+        $studentAttendanceStats = AttendanceRecord::where('student_user_id', $targetUser->id)
+            ->selectRaw('COUNT(*) as total_records')
+            ->selectRaw("SUM(CASE WHEN status IN ('present', 'late') THEN 1 ELSE 0 END) as attended_records")
+            ->selectRaw("SUM(CASE WHEN status = 'excused' THEN 1 ELSE 0 END) as excused_records")
+            ->first();
+        $studentEffectiveAttendance = (int) ($studentAttendanceStats->total_records ?? 0) - (int) ($studentAttendanceStats->excused_records ?? 0);
+        $studentAttendancePercentage = $studentEffectiveAttendance > 0
+            ? min(100, (int) round(((int) ($studentAttendanceStats->attended_records ?? 0) / $studentEffectiveAttendance) * 100))
+            : 0;
+
         return response()->json([
             'student' => $studentData,
             'metrics' => [
@@ -249,7 +265,7 @@ class DashboardController
                 'overall_progress_percentage' => $overallProgress,
                 'pending_assignments_count' => $pendingAssignmentsCount,
                 'completed_exams_count' => $completedExamsCount,
-                'attendance_percentage' => 94,
+                'attendance_percentage' => $studentAttendancePercentage,
             ],
             'enrolled_courses' => $courseCards,
             'upcoming_deadlines' => $upcomingDeadlines,
@@ -267,7 +283,7 @@ class DashboardController
 
         // Target teacher
         $targetUser = $user;
-        if (! $user->hasRole([Role::TEACHER, Role::HOD, Role::DEPT_ADMIN])) {
+        if (! $user->hasRole([Role::TEACHER, Role::ASST_HOD, Role::HOD, Role::DEPT_ADMIN])) {
             $demo = User::where('email', 'teacher@educare.edu')->first();
             if ($demo) {
                 $targetUser = $demo;
@@ -275,16 +291,20 @@ class DashboardController
         }
 
         $profile = TeacherProfile::with('department')->where('user_id', $targetUser->id)->first();
+        $assignedDeptId = $profile?->department_id ?? $targetUser->getAssignedDepartmentId();
 
-        // Courses taught
-        $courses = $targetUser->taughtCourses()
-            ->with(['department', 'enrolments', 'lessons', 'assignments', 'exams'])
-            ->get();
+        // Courses taught (strictly scoped to assigned department when available)
+        $coursesQuery = $targetUser->taughtCourses()
+            ->with(['department', 'enrolments', 'lessons', 'assignments', 'exams']);
+        if ($assignedDeptId) {
+            $coursesQuery->where('courses.department_id', $assignedDeptId);
+        }
+        $courses = $coursesQuery->get();
 
-        if ($courses->isEmpty()) {
+        if ($courses->isEmpty() && $assignedDeptId) {
             $courses = Course::with(['department', 'enrolments', 'lessons', 'assignments', 'exams'])
-                ->where('status', 'published')
-                ->take(4)
+                ->where('department_id', $assignedDeptId)
+                ->where('status', '!=', 'archived')
                 ->get();
         }
 
@@ -292,12 +312,10 @@ class DashboardController
 
         // Course summaries for faculty
         $teachingCourses = [];
-        $totalStudents = 0;
         $totalLessons = 0;
 
         foreach ($courses as $c) {
             $enrolledCount = $c->enrolments->count();
-            $totalStudents += $enrolledCount;
             $lessonsCount = $c->lessons->count();
             $totalLessons += $lessonsCount;
 
@@ -306,7 +324,7 @@ class DashboardController
                 'code' => $c->code,
                 'title' => $c->title,
                 'credits' => $c->credits,
-                'department_code' => $c->department?->code ?? 'CSE',
+                'department_code' => $c->department?->code ?? 'DEPT',
                 'enrolled_students_count' => $enrolledCount,
                 'lessons_count' => $lessonsCount,
                 'assignments_count' => $c->assignments->count(),
@@ -314,6 +332,22 @@ class DashboardController
                 'status' => $c->status,
             ];
         }
+
+        $totalStudents = $courseIds->isNotEmpty()
+            ? CourseEnrolment::whereIn('course_id', $courseIds)->distinct('user_id')->count('user_id')
+            : 0;
+
+        $teacherAttendanceStats = $courseIds->isNotEmpty()
+            ? AttendanceRecord::whereHas('session', fn ($q) => $q->whereIn('course_id', $courseIds))
+                ->selectRaw('COUNT(*) as total_records')
+                ->selectRaw("SUM(CASE WHEN status IN ('present', 'late') THEN 1 ELSE 0 END) as attended_records")
+                ->selectRaw("SUM(CASE WHEN status = 'excused' THEN 1 ELSE 0 END) as excused_records")
+                ->first()
+            : null;
+        $teacherEffectiveAttendance = (int) ($teacherAttendanceStats->total_records ?? 0) - (int) ($teacherAttendanceStats->excused_records ?? 0);
+        $teacherAttendanceRate = $teacherEffectiveAttendance > 0
+            ? min(100, (int) round(((int) ($teacherAttendanceStats->attended_records ?? 0) / $teacherEffectiveAttendance) * 100))
+            : 0;
 
         // Submissions awaiting grading
         $assignmentIds = Assignment::whereIn('course_id', $courseIds)->pluck('id');
@@ -369,9 +403,9 @@ class DashboardController
                 'name' => $targetUser->name,
                 'email' => $targetUser->email,
                 'employee_id' => $profile?->employee_id_number ?? 'FAC-2026-0012',
-                'department' => $profile?->department?->name ?? 'Department of Computer Science & Engineering',
-                'designation' => $profile?->designation ?? 'Associate Professor',
-                'qualification' => $profile?->qualification ?? 'Ph.D. in Computer Science',
+                'department' => $profile?->department?->name ?? 'Unassigned Department',
+                'designation' => $profile?->designation ?? 'Faculty Member',
+                'qualification' => $profile?->qualification ?? 'Not Provided',
                 'status' => $profile?->status ?? 'active',
             ],
             'metrics' => [
@@ -381,7 +415,7 @@ class DashboardController
                 'upcoming_live_sessions_count' => count($upcomingLive),
                 'total_assignments_count' => Assignment::whereIn('course_id', $courseIds)->count(),
                 'total_exams_count' => Exam::whereIn('course_id', $courseIds)->count(),
-                'average_attendance_percentage' => 93,
+                'average_attendance_percentage' => $teacherAttendanceRate,
             ],
             'teaching_courses' => $teachingCourses,
             'pending_evaluations' => $pendingEvaluations,
@@ -401,58 +435,123 @@ class DashboardController
         $department = null;
 
         if ($user && !$user->isInstitutionAdmin()) {
-            $assignedDeptId = $user->getAssignedDepartmentId();
-            if ($assignedDeptId) {
-                $department = Department::find($assignedDeptId);
+            $assignedDeptIds = $user->getAssignedDepartmentIds();
+            if (empty($assignedDeptIds)) {
+                return response()->json(['error' => 'You are not assigned to any academic department.'], 403);
             }
+            $department = Department::with('headOfDepartment')->find($assignedDeptIds[0]);
         } elseif ($deptId) {
-            $department = Department::find($deptId);
+            $department = Department::with('headOfDepartment')->find($deptId);
+            $assignedDeptIds = $department ? [$department->id] : [];
+        } else {
+            $assignedDeptIds = [];
         }
 
-        if (! $department) {
-            $profile = TeacherProfile::where('user_id', $user->id)->first();
-            if ($profile && $profile->department_id) {
-                $department = Department::find($profile->department_id);
+        if (! $department && $user && $user->isInstitutionAdmin()) {
+            $assignedDeptIds = $user->getAssignedDepartmentIds();
+            if (!empty($assignedDeptIds)) {
+                $department = Department::with('headOfDepartment')->find($assignedDeptIds[0]);
             }
-        }
-
-        if (! $department) {
-            $department = Department::where('code', 'CSE')->first() ?? Department::first();
+            if (! $department) {
+                $department = Department::with('headOfDepartment')->where('code', 'CSE')->first()
+                    ?? Department::with('headOfDepartment')->first();
+                $assignedDeptIds = $department ? [$department->id] : [];
+            }
         }
 
         if (! $department) {
             return response()->json(['error' => 'No academic department found'], 404);
         }
 
-        // Department programmes & courses
-        $programmes = Programme::where('department_id', $department->id)->with('batches')->get();
-        $courses = Course::where('department_id', $department->id)->with(['enrolments', 'instructors'])->get();
+        // Include all assigned departments + sub-departments
+        $deptIds = collect($assignedDeptIds)
+            ->push($department->id)
+            ->merge(Department::whereIn('parent_id', array_merge($assignedDeptIds, [$department->id]))->pluck('id'))
+            ->unique()
+            ->values();
+        $linkedProgIds = Department::whereIn('id', $deptIds)
+            ->whereNotNull('programme_id')
+            ->pluck('programme_id');
 
-        // Department faculty
-        $facultyProfiles = TeacherProfile::where('department_id', $department->id)->with('user')->get();
-        $facultyList = [];
+        // Department programmes (including both UG & PG) & courses
+        $programmes = Programme::where(function ($q) use ($deptIds, $linkedProgIds) {
+            $q->whereIn('department_id', $deptIds);
+            if ($linkedProgIds->isNotEmpty()) {
+                $q->orWhereIn('id', $linkedProgIds);
+            }
+        })->with('batches')->get();
+
+        $activeProgrammesCount = $programmes->where('status', '!=', 'inactive')->count();
+        $courses = Course::whereIn('department_id', $deptIds)->with(['enrolments', 'instructors'])->get();
+        $deptCourseIds = $courses->pluck('id');
+
+        // Department faculty (TeacherProfile in dept OR assigned as course instructor in dept)
+        $facultyProfiles = TeacherProfile::whereIn('department_id', $deptIds)->with('user')->get();
+        $facultyById = [];
         foreach ($facultyProfiles as $fp) {
             if ($fp->user) {
-                $facultyList[] = [
+                $facultyById[$fp->user->id] = [
                     'id' => $fp->user->id,
                     'name' => $fp->user->name,
                     'email' => $fp->user->email,
                     'employee_id' => $fp->employee_id_number,
                     'designation' => $fp->designation,
-                    'courses_count' => CourseInstructor::where('user_id', $fp->user->id)->count(),
+                    'courses_count' => CourseInstructor::where('user_id', $fp->user->id)
+                        ->whereIn('course_id', $deptCourseIds)
+                        ->count(),
                 ];
             }
         }
+        $facultyList = array_values($facultyById);
 
-        // HOD name
-        $hodUser = User::whereHas('roles', fn ($q) => $q->where('name', Role::HOD))->first();
+        // HOD name (scoped to this department)
+        $hodUser = $department->headOfDepartment
+            ?? User::whereHas('roles', fn ($q) => $q->where('name', Role::HOD))
+                ->whereHas('teacherProfile', fn ($q) => $q->whereIn('department_id', $deptIds))
+                ->first();
 
-        // Total enrolled students across department programmes
+        // Total enrolled students across department programmes or department courses
         $programmeIds = $programmes->pluck('id');
-        $studentCount = StudentProfile::whereIn('programme_id', $programmeIds)->count();
-        if ($studentCount === 0) {
-            $studentCount = 120; // Default class capacity
+        if ($programmeIds->isNotEmpty() || $deptCourseIds->isNotEmpty()) {
+            $studentCount = User::whereHas('roles', fn ($q) => $q->where('name', Role::STUDENT))
+                ->where(function ($q) use ($programmeIds, $deptCourseIds) {
+                    if ($programmeIds->isNotEmpty()) {
+                        $q->whereHas('studentProfile', fn ($sp) => $sp->whereIn('programme_id', $programmeIds));
+                    }
+                    if ($deptCourseIds->isNotEmpty()) {
+                        $q->orWhereHas('enrolledCourses', fn ($ec) => $ec->whereIn('courses.id', $deptCourseIds));
+                    }
+                })
+                ->count();
+        } else {
+            $studentCount = 0;
         }
+
+        // Department Attendance Rate
+        $deptAttendanceStats = $deptCourseIds->isNotEmpty()
+            ? AttendanceRecord::whereHas('session', fn ($q) => $q->whereIn('course_id', $deptCourseIds))
+                ->selectRaw('COUNT(*) as total_records')
+                ->selectRaw("SUM(CASE WHEN status IN ('present', 'late') THEN 1 ELSE 0 END) as attended_records")
+                ->selectRaw("SUM(CASE WHEN status = 'excused' THEN 1 ELSE 0 END) as excused_records")
+                ->first()
+            : null;
+        $deptEffectiveAttendance = (int) ($deptAttendanceStats->total_records ?? 0) - (int) ($deptAttendanceStats->excused_records ?? 0);
+        $deptAttendanceRate = $deptEffectiveAttendance > 0
+            ? min(100, (int) round(((int) ($deptAttendanceStats->attended_records ?? 0) / $deptEffectiveAttendance) * 100))
+            : 0;
+
+        // Department Exam Pass Rate
+        $deptExamStats = $deptCourseIds->isNotEmpty()
+            ? ExamAttempt::whereHas('exam', fn ($q) => $q->whereIn('course_id', $deptCourseIds))
+                ->whereIn('status', ['submitted', 'evaluated', 'graded'])
+                ->selectRaw('COUNT(*) as total_attempts')
+                ->selectRaw('SUM(CASE WHEN is_passed IS TRUE THEN 1 ELSE 0 END) as passed_attempts')
+                ->first()
+            : null;
+        $deptTotalAttempts = (int) ($deptExamStats->total_attempts ?? 0);
+        $deptPassRate = $deptTotalAttempts > 0
+            ? (int) round(((int) ($deptExamStats->passed_attempts ?? 0) / $deptTotalAttempts) * 100)
+            : 0;
 
         return response()->json([
             'department' => [
@@ -460,16 +559,16 @@ class DashboardController
                 'name' => $department->name,
                 'code' => $department->code,
                 'description' => $department->description,
-                'hod_name' => $hodUser?->name ?? 'Prof. Vikram Sengupta',
+                'hod_name' => $hodUser?->name ?? 'Unassigned',
                 'status' => $department->status,
             ],
             'metrics' => [
-                'programmes_count' => $programmes->count(),
-                'faculty_count' => max(count($facultyList), 8),
+                'programmes_count' => $activeProgrammesCount,
+                'faculty_count' => count($facultyList),
                 'enrolled_students_count' => $studentCount,
                 'courses_offered_count' => $courses->count(),
-                'average_attendance_percentage' => 91,
-                'average_pass_rate_percentage' => 95,
+                'average_attendance_percentage' => $deptAttendanceRate,
+                'average_pass_rate_percentage' => $deptPassRate,
             ],
             'programmes' => $programmes->map(fn ($p) => [
                 'id' => $p->id,
@@ -505,16 +604,37 @@ class DashboardController
             $totalStudents = StudentProfile::count();
         }
 
-        $totalFaculty = User::whereHas('roles', fn ($q) => $q->whereIn('name', [Role::TEACHER, Role::HOD, Role::DEPT_ADMIN]))->count();
+        $totalHods = User::whereHas('roles', fn ($q) => $q->whereIn('name', [
+            Role::HOD,
+            Role::ASST_HOD,
+            Role::DEPT_ADMIN,
+        ]))->count();
+
+        $totalFaculty = User::whereHas('roles', fn ($q) => $q->whereIn('name', [
+            Role::TEACHER,
+            Role::NON_TEACHING_STAFF,
+            Role::SUPPORT_STAFF,
+        ]))->count();
         if ($totalFaculty === 0) {
-            $totalFaculty = TeacherProfile::count();
+            $totalFaculty = TeacherProfile::whereHas('user.roles', fn ($q) => $q->where('name', Role::TEACHER))->count();
         }
 
         $totalDepartments = Department::count();
+        $totalProgrammes = Programme::count();
         $totalCourses = Course::count();
         $totalEnrollments = CourseEnrolment::count();
         $certificatesIssued = Certificate::count();
         $attendanceSessions = AttendanceSession::count();
+
+        $attendanceStats = AttendanceRecord::query()
+            ->selectRaw('COUNT(*) as total_records')
+            ->selectRaw("SUM(CASE WHEN status IN ('present', 'late') THEN 1 ELSE 0 END) as attended_records")
+            ->selectRaw("SUM(CASE WHEN status = 'excused' THEN 1 ELSE 0 END) as excused_records")
+            ->first();
+        $effectiveAttendanceRecords = (int) ($attendanceStats->total_records ?? 0) - (int) ($attendanceStats->excused_records ?? 0);
+        $overallAttendanceRate = $effectiveAttendanceRecords > 0
+            ? min(100, (int) round(((int) ($attendanceStats->attended_records ?? 0) / $effectiveAttendanceRecords) * 100))
+            : 0;
 
         // 2. Roles Distribution
         $rolesDistribution = [];
@@ -569,13 +689,15 @@ class DashboardController
             ],
             'metrics' => [
                 'total_students' => $totalStudents,
-                'total_faculty' => max($totalFaculty, 8),
+                'total_faculty' => $totalFaculty,
+                'total_hods' => $totalHods,
                 'total_departments' => $totalDepartments,
+                'total_programmes' => $totalProgrammes,
                 'total_courses' => $totalCourses,
                 'total_enrollments' => $totalEnrollments,
                 'certificates_issued' => $certificatesIssued,
                 'attendance_sessions' => $attendanceSessions,
-                'overall_attendance_rate' => 92,
+                'overall_attendance_rate' => $overallAttendanceRate,
             ],
             'system_health' => [
                 'application' => 'ok',

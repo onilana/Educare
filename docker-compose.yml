@@ -18,6 +18,7 @@ services:
   backend:
     build:
       context: ./backend
+      target: base
     working_dir: /var/www/html
     command: sh -c "sed -i 's/pm.max_children = 5/pm.max_children = 25/g' /usr/local/etc/php-fpm.d/www.conf && php-fpm -F"
     volumes:

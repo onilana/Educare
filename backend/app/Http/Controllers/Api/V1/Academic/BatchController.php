@@ -12,9 +12,14 @@ class BatchController
 {
     public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
         $query = Batch::query()
             ->with(['programme', 'academicSession'])
             ->withCount('students');
+
+        if (!$user?->isSuperAdmin()) {
+            $query->whereIn('programme_id', $user?->getAssignedProgrammeIds() ?? []);
+        }
 
         if ($request->filled('programme_id')) {
             $query->where('programme_id', $request->query('programme_id'));
@@ -46,8 +51,13 @@ class BatchController
         ], 201);
     }
 
-    public function show(Batch $batch): JsonResponse
+    public function show(Request $request, Batch $batch): JsonResponse
     {
+        $user = $request->user();
+        if (!$user?->isSuperAdmin() && !\in_array($batch->programme_id, $user?->getAssignedProgrammeIds() ?? [], true)) {
+            abort(403, 'Access denied. You can only view batches for your assigned programmes.');
+        }
+
         $batch->load(['programme', 'academicSession', 'students.user'])
             ->loadCount('students');
 

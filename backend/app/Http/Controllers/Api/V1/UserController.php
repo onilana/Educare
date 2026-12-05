@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\UserResource;
+use App\Models\AcademicSession;
+use App\Models\Batch;
 use App\Models\Department;
 use App\Models\Programme;
 use App\Models\Role;
@@ -29,7 +31,7 @@ class UserController
 
         if (
             !$user->isSuperAdmin() &&
-            !$user->hasRole([Role::COLLEGE_ADMIN, Role::DEPT_ADMIN, Role::HOD, Role::TEACHER]) &&
+            !$user->hasRole([Role::COLLEGE_ADMIN, Role::DEPT_ADMIN, Role::HOD, Role::TEACHER, Role::ASST_HOD]) &&
             !$user->hasPermission('users.manage') &&
             !$user->hasPermission('users.view')
         ) {
@@ -47,29 +49,53 @@ class UserController
                 'roles.permissions',
                 'teacherProfile.department',
                 'studentProfile.programme.department',
+                'studentProfile.programme.departments',
                 'studentProfile.batch',
             ])
             ->withCount(['enrolledCourses', 'taughtCourses'])
             ->orderBy('name');
 
-        // Department-level isolation for HoD, Dept Admin, and Teachers
-        if (!$currentUser->isInstitutionAdmin() && $currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER])) {
-            $assignedDeptId = $currentUser->getAssignedDepartmentId();
-            if ($assignedDeptId) {
-                $query->where(function ($q) use ($assignedDeptId) {
-                    $q->whereHas('teacherProfile', fn ($tq) => $tq->where('department_id', $assignedDeptId))
-                        ->orWhereHas('studentProfile.programme', fn ($sq) => $sq->where('department_id', $assignedDeptId));
+        $departmentScopedUser = !$currentUser->isInstitutionAdmin()
+            && $currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD]);
+        $assignedDepartmentIds = $departmentScopedUser ? $currentUser->getAssignedDepartmentIds() : [];
+
+        if ($departmentScopedUser) {
+            if ($assignedDepartmentIds !== []) {
+                $query->where(function ($q) use ($assignedDepartmentIds) {
+                    $q->whereHas('teacherProfile', fn ($tq) => $tq->whereIn('department_id', $assignedDepartmentIds))
+                        ->orWhereHas('taughtCourses', fn ($tc) => $tc->whereIn('courses.department_id', $assignedDepartmentIds))
+                        ->orWhereHas('studentProfile.programme', function ($pq) use ($assignedDepartmentIds) {
+                            $pq->whereIn('department_id', $assignedDepartmentIds)
+                                ->orWhereHas('departments', fn ($dq) => $dq->whereIn('departments.id', $assignedDepartmentIds));
+                        })
+                        ->orWhereHas('enrolledCourses', fn ($ec) => $ec->whereIn('courses.department_id', $assignedDepartmentIds));
                 });
             } else {
                 // If not assigned to any department, cannot access students or teachers
                 $query->whereRaw('1 = 0');
             }
-        } elseif ($request->filled('department_id')) {
+
+            if ($currentUser->hasRole([Role::TEACHER, Role::ASST_HOD])
+                && !$currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN])) {
+                $query->whereHas('roles', fn ($q) => $q->where('name', Role::STUDENT));
+            }
+        }
+
+        if ($request->filled('department_id')) {
             $deptId = $request->query('department_id');
-            $query->where(function ($q) use ($deptId) {
-                $q->whereHas('teacherProfile', fn ($tq) => $tq->where('department_id', $deptId))
-                    ->orWhereHas('studentProfile.programme', fn ($sq) => $sq->where('department_id', $deptId));
-            });
+            if (!$departmentScopedUser || \in_array($deptId, $assignedDepartmentIds, true)) {
+                $query->where(function ($q) use ($deptId) {
+                    $q->whereHas('teacherProfile', fn ($tq) => $tq->where('department_id', $deptId))
+                        ->orWhereHas('taughtCourses', fn ($tc) => $tc->where('courses.department_id', $deptId))
+                        ->orWhereHas('studentProfile.programme', function ($pq) use ($deptId) {
+                            $pq->where('department_id', $deptId)
+                                ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
+                        })
+                        ->orWhereHas('enrolledCourses', fn ($ec) => $ec->where('courses.department_id', $deptId));
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         }
 
         if ($request->filled('role')) {
@@ -127,18 +153,29 @@ class UserController
         $currentUser = $request->user();
 
         // Enforce department access control for HoD and Teachers
-        if (!$currentUser->isInstitutionAdmin() && $currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER])) {
-            $assignedDeptId = $currentUser->getAssignedDepartmentId();
+        if (!$currentUser->isInstitutionAdmin()
+            && $currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::TEACHER, Role::ASST_HOD])) {
+            $assignedDepartmentIds = $currentUser->getAssignedDepartmentIds();
+
+            if ($currentUser->hasRole([Role::TEACHER, Role::ASST_HOD])
+                && !$currentUser->hasRole([Role::HOD, Role::DEPT_ADMIN])
+                && !$user->hasRole(Role::STUDENT)) {
+                abort(403, 'Faculty can only access enrolled student records.');
+            }
             
-            // Check if student belongs to this department
             if ($user->studentProfile) {
-                $studentDeptId = $user->studentProfile->programme?->department_id;
-                if ($studentDeptId !== $assignedDeptId) {
+                $prog = $user->studentProfile->programme;
+                $inProgrammeDept = $prog && (
+                    \in_array($prog->department_id, $assignedDepartmentIds, true)
+                    || $prog->departments()->whereIn('departments.id', $assignedDepartmentIds)->exists()
+                );
+                $inCourseDept = $user->enrolledCourses()->whereIn('courses.department_id', $assignedDepartmentIds)->exists();
+                if (!$inProgrammeDept && !$inCourseDept) {
                     abort(403, 'Access denied. You do not have permission to access student records outside your assigned department.');
                 }
             } elseif ($user->teacherProfile) {
                 $teacherDeptId = $user->teacherProfile->department_id;
-                if ($teacherDeptId !== $assignedDeptId) {
+                if (!\in_array($teacherDeptId, $assignedDepartmentIds, true)) {
                     abort(403, 'Access denied. You do not have permission to access faculty records outside your assigned department.');
                 }
             }
@@ -148,6 +185,7 @@ class UserController
             'roles.permissions',
             'teacherProfile.department',
             'studentProfile.programme.department',
+            'studentProfile.programme.departments',
             'studentProfile.batch',
             'enrolledCourses.department',
             'taughtCourses.department',
@@ -161,6 +199,7 @@ class UserController
     public function store(Request $request): JsonResponse
     {
         $this->authorizeAdmin($request);
+        $currentUser = $request->user();
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -180,6 +219,30 @@ class UserController
             'student_id_number' => 'nullable|string|max:50',
             'current_semester' => 'nullable|integer|min:1|max:16',
         ]);
+
+        if ($currentUser && !$currentUser->isInstitutionAdmin()) {
+            $assignedDeptId = $currentUser->getAssignedDepartmentId();
+            if (!$assignedDeptId) {
+                abort(403, 'You are not assigned to any academic department.');
+            }
+            if (!in_array($validated['role'], [Role::STUDENT, Role::TEACHER, Role::ASST_HOD], true)) {
+                abort(403, 'Head of Department can only register Students, Faculty, and Assistant HoD.');
+            }
+            if (!empty($validated['department_id']) && $validated['department_id'] !== $assignedDeptId) {
+                abort(403, 'You can only register users under your assigned department.');
+            }
+            if (!empty($validated['programme_id'])) {
+                $progBelongs = Programme::where('id', $validated['programme_id'])
+                    ->where(function ($q) use ($assignedDeptId) {
+                        $q->where('department_id', $assignedDeptId)
+                            ->orWhereHas('departments', fn ($dq) => $dq->where('id', $assignedDeptId));
+                    })->exists();
+                if (!$progBelongs) {
+                    abort(403, 'You can only register students under your assigned department programme.');
+                }
+            }
+            $validated['department_id'] = $assignedDeptId;
+        }
 
         $user = DB::transaction(function () use ($validated) {
             $username = !empty($validated['username'])
@@ -201,12 +264,12 @@ class UserController
                 $user->roles()->sync([$role->id]);
             }
 
-            if (in_array($validated['role'], [Role::TEACHER, Role::HOD, Role::DEPT_ADMIN]) || !empty($validated['department_id'])) {
+            if (in_array($validated['role'], [Role::TEACHER, Role::ASST_HOD, Role::HOD, Role::DEPT_ADMIN]) || !empty($validated['department_id'])) {
                 TeacherProfile::create([
                     'user_id' => $user->id,
                     'department_id' => $validated['department_id'] ?? null,
                     'employee_id_number' => $validated['employee_id_number'] ?? ('FAC-' . date('Y') . '-' . strtoupper(Str::random(5))),
-                    'designation' => $validated['designation'] ?? ($validated['role'] === Role::HOD ? 'Head of Department' : 'Faculty Member'),
+                    'designation' => $validated['designation'] ?? ($validated['role'] === Role::HOD ? 'Head of Department' : ($validated['role'] === Role::ASST_HOD ? 'Assistant HoD' : 'Faculty Member')),
                     'qualification' => $validated['qualification'] ?? null,
                     'status' => $validated['status'] ?? 'active',
                 ]);
@@ -215,10 +278,11 @@ class UserController
                 if (!$progId && !empty($validated['department_id'])) {
                     $progId = Programme::where('department_id', $validated['department_id'])->value('id');
                 }
+                $batchId = $this->resolveOrCreateBatchId($progId, $validated['batch_id'] ?? null);
                 StudentProfile::create([
                     'user_id' => $user->id,
                     'programme_id' => $progId,
-                    'batch_id' => $validated['batch_id'] ?? null,
+                    'batch_id' => $batchId,
                     'student_id_number' => $validated['student_id_number'] ?? ('STU-' . date('Y') . '-' . strtoupper(Str::random(5))),
                     'current_semester' => $validated['current_semester'] ?? 1,
                     'admission_date' => now()->toDateString(),
@@ -235,9 +299,12 @@ class UserController
         $user->load([
             'roles.permissions',
             'teacherProfile.department',
-            'studentProfile.programme',
+            'studentProfile.programme.department',
+            'studentProfile.programme.departments',
             'studentProfile.batch',
-        ]);
+            'enrolledCourses.department',
+            'taughtCourses.department',
+        ])->loadCount(['enrolledCourses', 'taughtCourses']);
 
         return response()->json([
             'message' => 'User created successfully.',
@@ -247,8 +314,30 @@ class UserController
 
     private function ensureCanModifyTargetUser(Request $request, User $target): void
     {
-        if ($target->isSuperAdmin() && !$request->user()?->isSuperAdmin()) {
+        $currentUser = $request->user();
+        if ($target->isSuperAdmin() && !$currentUser?->isSuperAdmin()) {
             abort(403, 'Only a Super Administrator can modify or overwrite a Super Administrator account.');
+        }
+
+        if ($currentUser && !$currentUser->isInstitutionAdmin()) {
+            $assignedDeptId = $currentUser->getAssignedDepartmentId();
+            if (!$assignedDeptId) {
+                abort(403, 'You are not assigned to any academic department.');
+            }
+
+            if ($target->studentProfile) {
+                $prog = $target->studentProfile->programme;
+                $deptMatches = $prog && ($prog->department_id === $assignedDeptId || $prog->departments()->where('id', $assignedDeptId)->exists());
+                if (!$deptMatches) {
+                    abort(403, 'You can only manage students under your assigned department.');
+                }
+            } elseif ($target->teacherProfile) {
+                if ($target->teacherProfile->department_id !== $assignedDeptId) {
+                    abort(403, 'You can only manage faculty under your assigned department.');
+                }
+            } else {
+                abort(403, 'You can only manage Students and Faculty in your assigned department.');
+            }
         }
     }
 
@@ -275,6 +364,28 @@ class UserController
             'current_semester' => 'nullable|integer|min:1|max:16',
         ]);
 
+        $currentUser = $request->user();
+        if ($currentUser && !$currentUser->isInstitutionAdmin()) {
+            $assignedDeptId = $currentUser->getAssignedDepartmentId();
+            if (isset($validated['role']) && !in_array($validated['role'], [Role::STUDENT, Role::TEACHER, Role::ASST_HOD], true)) {
+                abort(403, 'Head of Department can only assign Student, Faculty, or Assistant HoD roles.');
+            }
+            if (!empty($validated['department_id']) && $validated['department_id'] !== $assignedDeptId) {
+                abort(403, 'You can only assign users to your own department.');
+            }
+            if (!empty($validated['programme_id'])) {
+                $progBelongs = Programme::where('id', $validated['programme_id'])
+                    ->where(function ($q) use ($assignedDeptId) {
+                        $q->where('department_id', $assignedDeptId)
+                            ->orWhereHas('departments', fn ($dq) => $dq->where('id', $assignedDeptId));
+                    })->exists();
+                if (!$progBelongs) {
+                    abort(403, 'You can only assign students to programmes in your own department.');
+                }
+            }
+            $validated['department_id'] = $assignedDeptId;
+        }
+
         DB::transaction(function () use ($user, $validated) {
             $userUpdate = [];
             if (isset($validated['name'])) $userUpdate['name'] = $validated['name'];
@@ -298,7 +409,7 @@ class UserController
             }
 
             $effectiveRole = $validated['role'] ?? $user->roles()->value('name');
-            $isFacultyRole = in_array($effectiveRole, [Role::TEACHER, Role::HOD, Role::DEPT_ADMIN], true);
+            $isFacultyRole = in_array($effectiveRole, [Role::TEACHER, Role::ASST_HOD, Role::HOD, Role::DEPT_ADMIN], true);
             $isStudentRole = $effectiveRole === Role::STUDENT;
 
             // Sync or update teacher profile only for faculty roles or existing teacher profiles
@@ -343,11 +454,15 @@ class UserController
                     'admission_date' => now()->toDateString(),
                     'current_semester' => $validated['current_semester'] ?? 1,
                 ]);
+                $previousProgId = $studentProfile->programme_id;
                 if (array_key_exists('programme_id', $validated)) {
                     $studentProfile->programme_id = $validated['programme_id'];
                 }
-                if (array_key_exists('batch_id', $validated)) {
+                if (!empty($validated['batch_id'])) {
                     $studentProfile->batch_id = $validated['batch_id'];
+                } elseif (empty($studentProfile->batch_id) || ($studentProfile->programme_id && $studentProfile->programme_id !== $previousProgId)) {
+                    $admDate = $studentProfile->admission_date ? (is_string($studentProfile->admission_date) ? $studentProfile->admission_date : $studentProfile->admission_date->toDateString()) : null;
+                    $studentProfile->batch_id = $this->resolveOrCreateBatchId($studentProfile->programme_id, null, $admDate);
                 }
                 if (!empty($validated['student_id_number'])) {
                     $studentProfile->student_id_number = $validated['student_id_number'];
@@ -372,8 +487,11 @@ class UserController
         $user->load([
             'roles.permissions',
             'teacherProfile.department',
-            'studentProfile.programme',
+            'studentProfile.programme.department',
+            'studentProfile.programme.departments',
             'studentProfile.batch',
+            'enrolledCourses.department',
+            'taughtCourses.department',
         ])->loadCount(['enrolledCourses', 'taughtCourses']);
 
         return response()->json([
@@ -553,12 +671,19 @@ class UserController
                     }
                 }
 
+                $resolvedProgId = $progId ?? $user->studentProfile?->programme_id;
+                $resolvedBatchId = $this->resolveOrCreateBatchId(
+                    $resolvedProgId,
+                    $row['batch_id'] ?? $user->studentProfile?->batch_id,
+                    $row['admission_date'] ?? null
+                );
+
                 StudentProfile::updateOrCreate(
                     ['user_id' => $user->id],
                     [
                         'student_id_number' => $studentIdNum,
-                        'programme_id' => $progId ?? $user->studentProfile?->programme_id,
-                        'batch_id' => $row['batch_id'] ?? $user->studentProfile?->batch_id,
+                        'programme_id' => $resolvedProgId,
+                        'batch_id' => $resolvedBatchId,
                         'admission_date' => $row['admission_date'] ?? $user->studentProfile?->admission_date ?? now(),
                         'current_semester' => $row['current_semester'] ?? $user->studentProfile?->current_semester ?? 1,
                         'phone' => $row['phone'] ?? $user->studentProfile?->phone,
@@ -610,5 +735,56 @@ class UserController
     public function importStudents(Request $request): JsonResponse
     {
         return $this->bulkEnroll($request);
+    }
+
+    private function resolveOrCreateBatchId(?string $programmeId, ?string $explicitBatchId, ?string $admissionDate = null): ?string
+    {
+        if (!empty($explicitBatchId)) {
+            return $explicitBatchId;
+        }
+        if (empty($programmeId)) {
+            return null;
+        }
+
+        $programme = Programme::find($programmeId);
+        if (!$programme) {
+            return null;
+        }
+
+        $startYear = $admissionDate ? (int) date('Y', strtotime($admissionDate)) : (int) now()->year;
+        $durationYears = max(1, (int) ($programme->duration_years ?? 3));
+        $endYear = $startYear + $durationYears;
+
+        $batchName = "{$startYear}-{$endYear}";
+        $batchCode = strtoupper(($programme->code ?: 'PROG') . "-{$startYear}-{$endYear}");
+
+        $activeSession = AcademicSession::where('is_current', true)->first()
+            ?? AcademicSession::latest()->first();
+
+        if (!$activeSession) {
+            $activeSession = AcademicSession::firstOrCreate(
+                ['name' => "{$startYear}-" . ($startYear + 1)],
+                [
+                    'start_date' => "{$startYear}-08-01",
+                    'end_date' => ($startYear + 1) . '-05-31',
+                    'is_current' => true,
+                    'status' => 'active',
+                ]
+            );
+        }
+
+        $batch = Batch::firstOrCreate(
+            [
+                'programme_id' => $programme->id,
+                'code' => $batchCode,
+            ],
+            [
+                'academic_session_id' => $activeSession->id,
+                'name' => $batchName,
+                'status' => 'active',
+            ]
+        );
+
+        return $batch->id;
     }
 }

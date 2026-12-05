@@ -790,7 +790,7 @@ class DashboardController
                 'name' => $user->name,
                 'email' => $user->email,
                 'phone' => $profile->phone ?? $user->phone,
-                'date_of_birth' => $profile->date_of_birth ? (is_string($profile->date_of_birth) ? substr($profile->date_of_birth, 0, 10) : $profile->date_of_birth->toDateString()) : '',
+                'date_of_birth' => $profile->date_of_birth ? (is_string($profile->date_of_birth) ? substr($profile->date_of_birth, 0, 10) : ($profile->date_of_birth instanceof \DateTimeInterface ? $profile->date_of_birth->format('Y-m-d') : '')) : '',
                 'gender' => $profile->gender,
                 'class_roll_no' => $profile->class_roll_no,
                 'father_name' => $profile->father_name,

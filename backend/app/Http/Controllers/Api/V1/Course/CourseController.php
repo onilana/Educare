@@ -27,7 +27,7 @@ class CourseController
     {
         $user = $request->user();
         $query = Course::query()
-            ->with(['department', 'programme', 'instructors.user'])
+            ->with(['department', 'programme', 'instructors.user.roles'])
             ->withCount('enrolments');
 
         // Department isolation for HoD, Department Admins, and Faculty Instructors
@@ -203,7 +203,7 @@ class CourseController
     {
         Gate::authorize('view', $course);
 
-        $course->load(['department', 'programme', 'creator', 'instructors.user', 'enrolments'])
+        $course->load(['department', 'programme', 'creator', 'instructors.user.roles', 'enrolments'])
             ->loadCount('enrolments');
 
         return response()->json([

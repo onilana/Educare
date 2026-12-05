@@ -498,15 +498,24 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onOpenLogin, onOpenLea
                 <h4>Instructors & Faculty</h4>
                 {selectedCourse.instructors && selectedCourse.instructors.length > 0 ? (
                   <div className="instructors-list">
-                    {selectedCourse.instructors.map((inst) => (
-                      <div key={inst.id} className="instructor-badge">
-                        <UserCheck size={15} />
-                        <div>
-                          <strong>{inst.user?.name ?? 'Faculty Member'}</strong>
-                          <small>Role: {inst.role.toUpperCase()}</small>
+                    {selectedCourse.instructors.map((inst) => {
+                      const roleLabel = inst.role === 'admin'
+                        ? 'Admin - HoD'
+                        : inst.role === 'instructor'
+                        ? 'Instructor - Asst. HoD'
+                        : inst.role === 'lead'
+                        ? 'Lead - Faculty'
+                        : inst.role.toUpperCase();
+                      return (
+                        <div key={inst.id} className="instructor-badge">
+                          <UserCheck size={15} />
+                          <div>
+                            <strong>{inst.user?.name ?? 'Faculty Member'}</strong>
+                            <small>Role: {roleLabel}</small>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-muted">No instructors assigned yet.</p>

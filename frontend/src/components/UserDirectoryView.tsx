@@ -524,7 +524,7 @@ export const UserDirectoryView: React.FC<UserDirectoryViewProps> = ({ initialSec
             }}
           >
             <Users size={16} />
-            <span>All Campus Directory</span>
+            <span>{isInstitutionAdmin ? 'All Campus Directory' : 'Department Directory'}</span>
           </button>
         )}
       </div>

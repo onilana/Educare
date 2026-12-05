@@ -79,9 +79,14 @@ export const DepartmentDashboardView: React.FC<DepartmentDashboardViewProps> = (
       <div className="hero-banner" style={{ background: 'linear-gradient(135deg, #0f766e 0%, #1e293b 100%)', color: '#fff', padding: '24px', borderRadius: '12px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
               <span className="badge" style={{ background: '#14b8a6', color: '#fff', fontSize: '11px', textTransform: 'uppercase' }}>HOD &amp; Academic Admin</span>
               <span style={{ fontSize: '13px', opacity: 0.85 }}>Code: <strong>{department.code}</strong></span>
+              {(department.programme_levels && department.programme_levels.length > 0) && (
+                <span className="badge" style={{ background: 'rgba(255, 255, 255, 0.2)', color: '#fff', fontSize: '11px' }}>
+                  Level: {department.programme_levels.join(' · ')}
+                </span>
+              )}
             </div>
             <h2 style={{ margin: 0, fontSize: '24px', fontWeight: 700 }}>
               {department.name}

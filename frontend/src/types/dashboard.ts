@@ -180,6 +180,7 @@ export interface DepartmentInfo {
   description: string;
   hod_name: string;
   status: string;
+  programme_levels?: string[];
 }
 
 export interface DepartmentMetrics {
@@ -214,6 +215,7 @@ export interface DepartmentProgrammeItem {
   id: string;
   code: string;
   name: string;
+  level?: string;
   degree: string;
   duration_years: number;
   batches_count: number;

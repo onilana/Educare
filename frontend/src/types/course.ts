@@ -3,7 +3,7 @@ import type { User } from './auth';
 
 export interface CourseInstructor {
   id: string;
-  role: 'lead' | 'assistant' | 'tutor';
+  role: 'admin' | 'instructor' | 'lead' | 'assistant' | 'tutor';
   user?: User;
   academic_session_id?: string;
   created_at?: string;

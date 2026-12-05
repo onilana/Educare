@@ -98,7 +98,10 @@ class CourseAccessService
         }
 
         // 2. TEACHER / HOD SYNCHRONIZATION
-        if ($user->hasRole([Role::TEACHER, Role::ASST_HOD, Role::HOD, Role::DEPT_ADMIN]) || $user->teacherProfile()->exists()) {
+        if (
+            !$user->hasRole([Role::SUPER_ADMIN, Role::COLLEGE_ADMIN, Role::PRINCIPAL])
+            && $user->hasRole([Role::TEACHER, Role::ASST_HOD, Role::HOD, Role::DEPT_ADMIN])
+        ) {
             $teacherProfile = $user->teacherProfile;
             $deptId = $teacherProfile?->department_id ?? $user->getAssignedDepartmentId();
 
@@ -113,13 +116,17 @@ class CourseAccessService
                     ->where('status', '!=', 'archived')
                     ->get();
 
+                $instructorRole = $user->hasRole([Role::HOD, Role::DEPT_ADMIN])
+                    ? 'admin'
+                    : ($user->hasRole(Role::ASST_HOD) ? 'instructor' : 'lead');
+
                 foreach ($courses as $course) {
-                    CourseInstructor::firstOrCreate([
+                    CourseInstructor::updateOrCreate([
                         'course_id' => $course->id,
                         'user_id' => $user->id,
                         'academic_session_id' => $activeSession->id,
                     ], [
-                        'role' => $user->hasRole([Role::HOD, Role::DEPT_ADMIN]) ? 'lead' : 'instructor',
+                        'role' => $instructorRole,
                     ]);
                 }
 
@@ -157,12 +164,21 @@ class CourseAccessService
             if ($staffIds->isNotEmpty()) {
                 $staffUsers = User::with('roles')->whereIn('id', $staffIds)->get();
                 foreach ($staffUsers as $staff) {
-                    CourseInstructor::firstOrCreate([
+                    if ($staff->hasRole([Role::SUPER_ADMIN, Role::COLLEGE_ADMIN, Role::PRINCIPAL])) {
+                        continue;
+                    }
+                    if (!$staff->hasRole([Role::HOD, Role::DEPT_ADMIN, Role::ASST_HOD, Role::TEACHER])) {
+                        continue;
+                    }
+                    $instructorRole = $staff->hasRole([Role::HOD, Role::DEPT_ADMIN])
+                        ? 'admin'
+                        : ($staff->hasRole(Role::ASST_HOD) ? 'instructor' : 'lead');
+                    CourseInstructor::updateOrCreate([
                         'course_id' => $course->id,
                         'user_id' => $staff->id,
                         'academic_session_id' => $activeSession->id,
                     ], [
-                        'role' => $staff->hasRole([Role::HOD, Role::DEPT_ADMIN]) ? 'lead' : 'instructor',
+                        'role' => $instructorRole,
                     ]);
                 }
             }

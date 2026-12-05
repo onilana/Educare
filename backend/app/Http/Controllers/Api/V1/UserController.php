@@ -60,6 +60,12 @@ class UserController
         $assignedDepartmentIds = $departmentScopedUser ? $currentUser->getAssignedDepartmentIds() : [];
 
         if ($departmentScopedUser) {
+            $query->whereDoesntHave('roles', fn ($rq) => $rq->whereIn('name', [
+                Role::SUPER_ADMIN,
+                Role::COLLEGE_ADMIN,
+                Role::PRINCIPAL,
+            ]));
+
             if ($assignedDepartmentIds !== []) {
                 $query->where(function ($q) use ($assignedDepartmentIds) {
                     $q->whereHas('teacherProfile', fn ($tq) => $tq->whereIn('department_id', $assignedDepartmentIds))

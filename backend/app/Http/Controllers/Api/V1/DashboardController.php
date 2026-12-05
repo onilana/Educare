@@ -561,6 +561,13 @@ class DashboardController
                 'description' => $department->description,
                 'hod_name' => $hodUser?->name ?? 'Unassigned',
                 'status' => $department->status,
+                'programme_levels' => $programmes
+                    ->pluck('level')
+                    ->filter()
+                    ->map(fn ($lvl) => strtoupper((string) $lvl))
+                    ->unique()
+                    ->values()
+                    ->all(),
             ],
             'metrics' => [
                 'programmes_count' => $activeProgrammesCount,
@@ -574,6 +581,7 @@ class DashboardController
                 'id' => $p->id,
                 'code' => $p->code,
                 'name' => $p->name,
+                'level' => $p->level ?? 'ug',
                 'degree' => $p->degree,
                 'duration_years' => $p->duration_years,
                 'batches_count' => $p->batches->count(),
